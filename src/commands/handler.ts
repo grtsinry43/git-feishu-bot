@@ -1,0 +1,83 @@
+import { Hono } from "hono";
+import { config } from "../config.js";
+import { handleBind } from "./bind.js";
+import { handleHelp } from "./help.js";
+import { sendText } from "../notify/client.js";
+
+const feishu = new Hono();
+
+feishu.post("/", async (c) => {
+  const body = await c.req.json();
+
+  // URL verification challenge
+  if (body.type === "url_verification") {
+    return c.json({ challenge: body.challenge });
+  }
+
+  // Verify token
+  const token = body.token as string | undefined;
+  if (token && token !== config.feishu.verificationToken) {
+    return c.json({ error: "Invalid verification token" }, 401);
+  }
+
+  // Schema v2.0 event
+  const header = body.header;
+  const event = body.event;
+
+  if (!header || !event) {
+    return c.json({ ok: true });
+  }
+
+  const eventType = header.event_type as string;
+
+  // Only handle incoming messages
+  if (eventType !== "im.message.receive_v1") {
+    return c.json({ ok: true });
+  }
+
+  const message = event.message;
+  if (!message || message.message_type !== "text") {
+    return c.json({ ok: true });
+  }
+
+  const senderId = event.sender?.sender_id?.open_id as string | undefined;
+  if (!senderId) {
+    return c.json({ ok: true });
+  }
+
+  // Parse the text content
+  let textContent: string;
+  try {
+    const content = JSON.parse(message.content as string);
+    textContent = (content.text as string) ?? "";
+  } catch {
+    return c.json({ ok: true });
+  }
+
+  // Strip @bot mention prefix (飞书 sends @_user_1 prefix)
+  textContent = textContent.replace(/@_user_\d+\s*/g, "").trim();
+
+  // Route command - fire and forget, respond to feishu immediately
+  (async () => {
+    try {
+      if (textContent.startsWith("/help") || textContent === "帮助") {
+        await handleHelp(senderId);
+        return;
+      }
+
+      const handled = await handleBind(senderId, textContent);
+      if (!handled) {
+        await sendText(
+          senderId,
+          `未知指令。发送 /help 查看使用帮助。`
+        );
+      }
+    } catch (err) {
+      console.error("[feishu-cmd] Error handling command:", err);
+    }
+  })();
+
+  return c.json({ ok: true });
+});
+
+export { feishu };

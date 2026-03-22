@@ -1,0 +1,113 @@
+import { config } from "../config.js";
+
+const FEISHU_BASE = "https://open.feishu.cn/open-apis";
+
+let cachedToken: { token: string; expiresAt: number } | null = null;
+
+async function getTenantAccessToken(): Promise<string> {
+  // Return cached token if still valid (with 5-min buffer)
+  if (cachedToken && Date.now() < cachedToken.expiresAt - 5 * 60 * 1000) {
+    return cachedToken.token;
+  }
+
+  const res = await fetch(
+    `${FEISHU_BASE}/auth/v3/tenant_access_token/internal`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        app_id: config.feishu.appId,
+        app_secret: config.feishu.appSecret,
+      }),
+    }
+  );
+
+  if (!res.ok) {
+    throw new Error(`Failed to get tenant_access_token: ${res.status}`);
+  }
+
+  const data = (await res.json()) as {
+    code: number;
+    msg: string;
+    tenant_access_token: string;
+    expire: number;
+  };
+
+  if (data.code !== 0) {
+    throw new Error(`Feishu token error: ${data.msg}`);
+  }
+
+  cachedToken = {
+    token: data.tenant_access_token,
+    expiresAt: Date.now() + data.expire * 1000,
+  };
+
+  console.log("[feishu] Refreshed tenant_access_token");
+  return cachedToken.token;
+}
+
+export async function sendCard(
+  openId: string,
+  cardJson: Record<string, any>
+): Promise<void> {
+  const token = await getTenantAccessToken();
+
+  const res = await fetch(
+    `${FEISHU_BASE}/im/v1/messages?receive_id_type=open_id`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        receive_id: openId,
+        msg_type: "interactive",
+        content: JSON.stringify(cardJson),
+      }),
+    }
+  );
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Failed to send message: ${res.status} ${text}`);
+  }
+
+  const data = (await res.json()) as { code: number; msg: string };
+  if (data.code !== 0) {
+    throw new Error(`Feishu send error: ${data.msg}`);
+  }
+}
+
+export async function sendText(
+  openId: string,
+  text: string
+): Promise<void> {
+  const token = await getTenantAccessToken();
+
+  const res = await fetch(
+    `${FEISHU_BASE}/im/v1/messages?receive_id_type=open_id`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        receive_id: openId,
+        msg_type: "text",
+        content: JSON.stringify({ text }),
+      }),
+    }
+  );
+
+  if (!res.ok) {
+    const responseText = await res.text();
+    throw new Error(`Failed to send text: ${res.status} ${responseText}`);
+  }
+
+  const data = (await res.json()) as { code: number; msg: string };
+  if (data.code !== 0) {
+    throw new Error(`Feishu send error: ${data.msg}`);
+  }
+}

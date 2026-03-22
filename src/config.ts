@@ -1,0 +1,32 @@
+import "dotenv/config";
+
+function env(key: string, fallback?: string): string {
+  const value = process.env[key] ?? fallback;
+  if (value === undefined) {
+    throw new Error(`Missing required environment variable: ${key}`);
+  }
+  return value;
+}
+
+export const config = {
+  github: {
+    webhookSecret: env("GITHUB_WEBHOOK_SECRET"),
+    token: env("GITHUB_TOKEN", ""),
+  },
+  gitlab: {
+    webhookSecret: env("GITLAB_WEBHOOK_SECRET"),
+    token: env("GITLAB_TOKEN", ""),
+    url: env("GITLAB_URL", "https://gitlab.com"),
+    projectWebhookUrl: env("GITLAB_PROJECT_WEBHOOK_URL", ""),
+  },
+  feishu: {
+    appId: env("FEISHU_APP_ID"),
+    appSecret: env("FEISHU_APP_SECRET"),
+    encryptKey: env("FEISHU_ENCRYPT_KEY", ""),
+    verificationToken: env("FEISHU_VERIFICATION_TOKEN"),
+  },
+  database: {
+    path: env("DATABASE_PATH", "./data/bot.db"),
+  },
+  port: parseInt(env("PORT", "3000"), 10),
+} as const;

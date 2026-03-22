@@ -1,0 +1,21 @@
+services:
+  bot:
+    build: .
+    ports:
+      - "${PORT:-3000}:3000"
+    volumes:
+      - bot-data:/app/data
+    env_file:
+      - .env
+    environment:
+      - DATABASE_PATH=/app/data/bot.db
+      - PORT=3000
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+
+volumes:
+  bot-data:
