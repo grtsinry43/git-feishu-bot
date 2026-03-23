@@ -1,4 +1,3 @@
-import { sendText } from "../notify/client.js";
 import { config } from "../config.js";
 import { isAdmin, isSuperAdmin, addAdmin, removeAdmin, listAdmins } from "../store/admins.js";
 import { getSetting, setSetting } from "../store/settings.js";
@@ -6,10 +5,12 @@ import { sendDailyDigest } from "../digest/daily.js";
 import { getDb } from "../store/db.js";
 import { events, userMapping, silenceRules } from "../store/schema.js";
 import { count } from "drizzle-orm";
+import type { Reply } from "./reply.js";
 
 export async function handleAdmin(
   openId: string,
   text: string,
+  reply: Reply,
   chatId?: string,
   chatType?: string
 ): Promise<boolean> {
@@ -17,7 +18,7 @@ export async function handleAdmin(
 
   // Check admin permission
   if (!isAdmin(openId)) {
-    await sendText(openId, "无权限。此指令仅管理员可用。");
+    await reply.text("无权限。此指令仅管理员可用。");
     return true;
   }
 
@@ -25,7 +26,7 @@ export async function handleAdmin(
 
   // /admin digest
   if (args === "digest") {
-    await sendText(openId, "正在触发日报...");
+    await reply.text("正在触发日报...");
     sendDailyDigest().catch((err) =>
       console.error("[admin] Digest error:", err)
     );
@@ -35,11 +36,27 @@ export async function handleAdmin(
   // /admin setgroup — must be sent in a group chat
   if (args === "setgroup") {
     if (chatType !== "group" || !chatId) {
-      await sendText(openId, "请在群聊中发送此指令，机器人会自动识别群 ID。");
+      await reply.text("请在群聊中发送此指令，机器人会自动识别群 ID。");
       return true;
     }
     setSetting("digest_chat_id", chatId);
-    await sendText(openId, `已设置日报群：${chatId}\n后续日报将发送到此群。`);
+    await reply.text(`已设置日报群：${chatId}\n后续日报将发送到此群。`);
+    return true;
+  }
+
+  // /admin source <github|gitlab|both>
+  const sourceMatch = args.match(/^digest-source\s+(github|gitlab|both)$/i);
+  if (sourceMatch) {
+    const val = sourceMatch[1].toLowerCase();
+    setSetting("digest_source", val);
+    const label = val === "both" ? "GitHub + GitLab" : val === "github" ? "GitHub" : "GitLab";
+    await reply.text(`已设置日报数据来源：${label}`);
+    return true;
+  }
+  if (args === "digest-source") {
+    const current = getSetting("digest_source") ?? "both";
+    const label = current === "both" ? "GitHub + GitLab" : current === "github" ? "GitHub" : "GitLab";
+    await reply.text(`当前日报数据来源：${label}\n\n用法：/admin digest-source <github|gitlab|both>`);
     return true;
   }
 
@@ -47,22 +64,26 @@ export async function handleAdmin(
   if (args === "config") {
     const status = (val: string) => (val ? "✓" : "✗");
     const digestChatId = getSetting("digest_chat_id");
+    const digestSource = getSetting("digest_source") ?? "both";
+    const sourceLabel = digestSource === "both" ? "GitHub + GitLab" : digestSource === "github" ? "GitHub" : "GitLab";
     const lines = [
       "当前配置状态：",
       `GitHub Webhook Secret: ${status(config.github.webhookSecret)}`,
       `GitHub Token: ${status(config.github.token)}`,
+      `GitHub Org: ${config.github.org || "✗ 未设置"}`,
       `GitLab Webhook Secret: ${status(config.gitlab.webhookSecret)}`,
       `GitLab Token: ${status(config.gitlab.token)}`,
       `GitLab URL: ${config.gitlab.url}`,
       `Feishu App ID: ${status(config.feishu.appId)}`,
       `Feishu Encrypt Key: ${status(config.feishu.encryptKey)}`,
       `日报群: ${digestChatId ? `${status(digestChatId)} (${digestChatId})` : "✗ 未设置，使用 /admin setgroup"}`,
+      `日报来源: ${sourceLabel}`,
       `Redis URL: ${status(config.redis.url)}`,
       `Timezone: ${config.timezone}`,
       `Port: ${config.port}`,
       `Super Admins: ${config.adminOpenIds.length} 人`,
     ];
-    await sendText(openId, lines.join("\n"));
+    await reply.text(lines.join("\n"));
     return true;
   }
 
@@ -81,7 +102,7 @@ export async function handleAdmin(
       `静默规则：${ruleCount.count} 条`,
       `管理员：${config.adminOpenIds.length} (超管) + ${dbAdmins.length} (授权)`,
     ];
-    await sendText(openId, lines.join("\n"));
+    await reply.text(lines.join("\n"));
     return true;
   }
 
@@ -89,12 +110,12 @@ export async function handleAdmin(
   const addMatch = args.match(/^add\s+(ou_\S+)$/);
   if (addMatch) {
     if (!isSuperAdmin(openId)) {
-      await sendText(openId, "仅超级管理员可授权其他管理员。");
+      await reply.text("仅超级管理员可授权其他管理员。");
       return true;
     }
     const targetId = addMatch[1];
     addAdmin(targetId, openId);
-    await sendText(openId, `已授权管理员：${targetId}`);
+    await reply.text(`已授权管理员：${targetId}`);
     return true;
   }
 
@@ -102,12 +123,12 @@ export async function handleAdmin(
   const removeMatch = args.match(/^remove\s+(ou_\S+)$/);
   if (removeMatch) {
     if (!isSuperAdmin(openId)) {
-      await sendText(openId, "仅超级管理员可取消授权。");
+      await reply.text("仅超级管理员可取消授权。");
       return true;
     }
     const targetId = removeMatch[1];
     removeAdmin(targetId);
-    await sendText(openId, `已取消管理员：${targetId}`);
+    await reply.text(`已取消管理员：${targetId}`);
     return true;
   }
 
@@ -124,7 +145,7 @@ export async function handleAdmin(
         lines.push(`  • ${a.feishuOpenId}（授权人：${a.grantedBy}）`);
       }
     }
-    await sendText(openId, lines.join("\n"));
+    await reply.text(lines.join("\n"));
     return true;
   }
 
@@ -133,12 +154,13 @@ export async function handleAdmin(
     "管理员指令：",
     "/admin digest      手动触发日报",
     "/admin setgroup    设置日报群（在群里发）",
+    "/admin digest-source  日报来源(github/gitlab/both)",
     "/admin config      查看配置状态",
     "/admin stats       系统统计",
     "/admin add <id>    授权管理员（超管）",
     "/admin remove <id> 取消授权（超管）",
     "/admin list        查看管理员列表",
   ];
-  await sendText(openId, helpLines.join("\n"));
+  await reply.text(helpLines.join("\n"));
   return true;
 }

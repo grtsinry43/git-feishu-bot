@@ -6,8 +6,15 @@ import { getSetting } from "../store/settings.js";
 import * as github from "../fetcher/github.js";
 import * as gitlab from "../fetcher/gitlab.js";
 
+type DigestSource = "github" | "gitlab" | "both";
+
+function getDigestSource(): DigestSource {
+  const val = getSetting("digest_source");
+  if (val === "github" || val === "gitlab") return val;
+  return "both";
+}
+
 export async function sendDailyDigest(): Promise<void> {
-  // DB setting takes priority over env var
   const chatId = getSetting("digest_chat_id");
   if (!chatId) {
     console.log("[digest] No digest group configured. Use /admin setgroup in a group chat.");
@@ -15,6 +22,10 @@ export async function sendDailyDigest(): Promise<void> {
   }
 
   console.log("[digest] Generating daily digest...");
+
+  const source = getDigestSource();
+  const useGithub = source === "github" || source === "both";
+  const useGitlab = source === "gitlab" || source === "both";
 
   const now = new Date();
   const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000);
@@ -30,7 +41,12 @@ export async function sendDailyDigest(): Promise<void> {
 
   // Query events from the last 24 hours
   const recentEvents = queryEvents({ limit: 500 });
-  const last24h = recentEvents.filter((e) => e.timestamp >= yesterdayISO);
+  const last24h = recentEvents.filter((e) => {
+    if (e.timestamp < yesterdayISO) return false;
+    if (!useGithub && e.source === "github") return false;
+    if (!useGitlab && e.source === "gitlab") return false;
+    return true;
+  });
 
   // Categorize events
   const mergedMRs = last24h
@@ -77,18 +93,34 @@ export async function sendDailyDigest(): Promise<void> {
     waitDays: number;
   }[] = [];
 
-  try {
-    if (config.github.token) {
-      // Try to get org PRs — this requires knowing the org name.
-      // For now, we rely on individual user queries via digest.
-      // A future improvement could accept GITHUB_ORG env var.
+  // GitHub pending reviews
+  if (useGithub && config.github.token) {
+    try {
+      if (config.github.org) {
+        // Fetch all open PRs in the organization
+        const prs = await github.getOrgOpenPRs(config.github.org);
+        for (const pr of prs) {
+          const createdAt = new Date(pr.created_at).getTime();
+          const waitDays = Math.floor((Date.now() - createdAt) / (24 * 60 * 60 * 1000));
+          // Extract repo name from html_url: https://github.com/org/repo/pull/123
+          const repoMatch = pr.html_url.match(/github\.com\/([^/]+\/[^/]+)/);
+          pendingReviews.push({
+            repo: repoMatch ? repoMatch[1] : "",
+            number: pr.number,
+            title: pr.title,
+            url: pr.html_url,
+            waitDays,
+          });
+        }
+      }
+    } catch (err) {
+      console.error("[digest] Error fetching GitHub PRs:", err);
     }
-  } catch (err) {
-    console.error("[digest] Error fetching GitHub PRs:", err);
   }
 
-  try {
-    if (config.gitlab.token) {
+  // GitLab pending reviews
+  if (useGitlab && config.gitlab.token) {
+    try {
       const mrs = await gitlab.getOpenMRs();
       for (const mr of mrs) {
         const createdAt = new Date(mr.created_at).getTime();
@@ -101,9 +133,9 @@ export async function sendDailyDigest(): Promise<void> {
           waitDays,
         });
       }
+    } catch (err) {
+      console.error("[digest] Error fetching GitLab MRs:", err);
     }
-  } catch (err) {
-    console.error("[digest] Error fetching GitLab MRs:", err);
   }
 
   // Sort pending reviews by wait days (descending)

@@ -1,11 +1,10 @@
-import { sendText } from "../notify/client.js";
 import {
   addSilenceRule,
   removeSilenceRule,
   getActiveRules,
   clearAllRules,
-  type SilenceRuleType,
 } from "../store/rules.js";
+import type { Reply } from "./reply.js";
 
 /**
  * Handle /mute, /unmute, /dnd, /settings commands.
@@ -13,7 +12,8 @@ import {
  */
 export async function handleMute(
   openId: string,
-  text: string
+  text: string,
+  reply: Reply
 ): Promise<boolean> {
   const cmd = text.trim();
 
@@ -26,7 +26,7 @@ export async function handleMute(
       ruleType: "mute_repo",
       ruleValue: { repo },
     });
-    await sendText(openId, `已屏蔽仓库：${repo}\n不再接收该仓库的通知。`);
+    await reply.text(`已屏蔽仓库：${repo}\n不再接收该仓库的通知。`);
     return true;
   }
 
@@ -39,7 +39,7 @@ export async function handleMute(
       ruleType: "mute_event",
       ruleValue: { event_type: eventType },
     });
-    await sendText(openId, `已屏蔽事件类型：${eventType}`);
+    await reply.text(`已屏蔽事件类型：${eventType}`);
     return true;
   }
 
@@ -48,7 +48,7 @@ export async function handleMute(
   if (unmuteRepoMatch) {
     const repo = unmuteRepoMatch[1].trim();
     const count = removeSilenceRule(openId, "mute_repo", { repo });
-    await sendText(openId, count > 0 ? `已取消屏蔽仓库：${repo}` : `未找到该仓库的屏蔽规则。`);
+    await reply.text(count > 0 ? `已取消屏蔽仓库：${repo}` : `未找到该仓库的屏蔽规则。`);
     return true;
   }
 
@@ -57,14 +57,14 @@ export async function handleMute(
   if (unmuteEventMatch) {
     const eventType = unmuteEventMatch[1].trim();
     const count = removeSilenceRule(openId, "mute_event", { event_type: eventType });
-    await sendText(openId, count > 0 ? `已取消屏蔽事件：${eventType}` : `未找到该事件的屏蔽规则。`);
+    await reply.text(count > 0 ? `已取消屏蔽事件：${eventType}` : `未找到该事件的屏蔽规则。`);
     return true;
   }
 
   // /unmute all
   if (cmd === "/unmute all") {
     const count = clearAllRules(openId);
-    await sendText(openId, count > 0 ? `已清除所有 ${count} 条静默规则。` : "没有活跃的静默规则。");
+    await reply.text(count > 0 ? `已清除所有 ${count} 条静默规则。` : "没有活跃的静默规则。");
     return true;
   }
 
@@ -78,7 +78,7 @@ export async function handleMute(
       ruleType: "dnd_time",
       ruleValue: { start, end },
     });
-    await sendText(openId, `已设置勿扰时段：${start} - ${end}\n此期间通知将暂存，勿扰结束后自动补发。`);
+    await reply.text(`已设置勿扰时段：${start} - ${end}\n此期间通知将暂存，勿扰结束后自动补发。`);
     return true;
   }
 
@@ -93,7 +93,7 @@ export async function handleMute(
         removed++;
       }
     }
-    await sendText(openId, removed > 0 ? "已关闭勿扰模式。" : "当前没有设置勿扰时段。");
+    await reply.text(removed > 0 ? "已关闭勿扰模式。" : "当前没有设置勿扰时段。");
     return true;
   }
 
@@ -101,7 +101,7 @@ export async function handleMute(
   if (cmd === "/settings") {
     const rules = getActiveRules(openId);
     if (rules.length === 0) {
-      await sendText(openId, "当前没有设置任何静默规则。");
+      await reply.text("当前没有设置任何静默规则。");
       return true;
     }
 
@@ -122,7 +122,7 @@ export async function handleMute(
           lines.push(`• ${rule.ruleType}: ${rule.ruleValue}`);
       }
     }
-    await sendText(openId, lines.join("\n"));
+    await reply.text(lines.join("\n"));
     return true;
   }
 

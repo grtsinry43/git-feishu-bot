@@ -12,6 +12,7 @@ export const config = {
   github: {
     webhookSecret: env("GITHUB_WEBHOOK_SECRET"),
     token: env("GITHUB_TOKEN", ""),
+    org: env("GITHUB_ORG", ""),
   },
   gitlab: {
     webhookSecret: env("GITLAB_WEBHOOK_SECRET"),

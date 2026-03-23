@@ -1,14 +1,13 @@
-import { sendCard } from "../notify/client.js";
 import { findByFeishuOpenId } from "../store/users.js";
-import { queryEvents } from "../store/events.js";
 import * as github from "../fetcher/github.js";
 import * as gitlab from "../fetcher/gitlab.js";
 import { timeAgo } from "../notify/cards/utils.js";
+import type { Reply } from "./reply.js";
 
-export async function handleDashboard(openId: string): Promise<void> {
+export async function handleDashboard(openId: string, reply: Reply): Promise<void> {
   const bindings = findByFeishuOpenId(openId);
   if (bindings.length === 0) {
-    await sendCard(openId, noBindingCard());
+    await reply.card(noBindingCard());
     return;
   }
 
@@ -82,7 +81,7 @@ export async function handleDashboard(openId: string): Promise<void> {
     ],
   };
 
-  await sendCard(openId, card);
+  await reply.card(card);
 }
 
 function noBindingCard() {

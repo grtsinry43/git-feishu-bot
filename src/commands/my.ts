@@ -1,13 +1,13 @@
-import { sendCard } from "../notify/client.js";
 import { findByFeishuOpenId } from "../store/users.js";
 import * as github from "../fetcher/github.js";
 import * as gitlab from "../fetcher/gitlab.js";
 import { timeAgo } from "../notify/cards/utils.js";
+import type { Reply } from "./reply.js";
 
-export async function handleMy(openId: string): Promise<void> {
+export async function handleMy(openId: string, reply: Reply): Promise<void> {
   const bindings = findByFeishuOpenId(openId);
   if (bindings.length === 0) {
-    await sendCard(openId, {
+    await reply.card({
       config: { wide_screen_mode: true },
       header: {
         title: { tag: "plain_text", content: "📋 我的待办" },
@@ -90,7 +90,7 @@ export async function handleMy(openId: string): Promise<void> {
     sections.push("当前没有待办事项。");
   }
 
-  await sendCard(openId, {
+  await reply.card({
     config: { wide_screen_mode: true },
     header: {
       title: { tag: "plain_text", content: "📋 我的待办" },

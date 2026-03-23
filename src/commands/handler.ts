@@ -7,8 +7,9 @@ import { handleMy } from "./my.js";
 import { handleMr } from "./mr.js";
 import { handleMute } from "./mute.js";
 import { handleAdmin } from "./admin.js";
-import { sendText, sendGroupText, getBotOpenId } from "../notify/client.js";
+import { getBotOpenId } from "../notify/client.js";
 import { decryptFeishuEvent } from "./decrypt.js";
+import { createReply } from "./reply.js";
 
 const feishu = new Hono();
 
@@ -91,11 +92,14 @@ feishu.post("/", async (c) => {
   // Strip @bot mention prefix
   textContent = textContent.replace(/@_user_\d+\s*/g, "").trim();
 
+  // Build context-aware reply (group → reply in group, p2p → reply in p2p)
+  const reply = createReply(senderId, chatId, chatType);
+
   // Route command - fire and forget
   (async () => {
     try {
       if (textContent.startsWith("/help") || textContent === "帮助") {
-        await handleHelp(senderId);
+        await handleHelp(senderId, reply);
         return;
       }
 
@@ -103,31 +107,29 @@ feishu.post("/", async (c) => {
         const info = [`你的 Open ID：${senderId}`];
         if (chatType === "group" && chatId) {
           info.push(`当前群 Chat ID：${chatId}`);
-          await sendGroupText(chatId, info.join("\n"));
-        } else {
-          await sendText(senderId, info.join("\n"));
         }
+        await reply.text(info.join("\n"));
         return;
       }
 
       if (textContent.startsWith("/admin")) {
-        const handled = await handleAdmin(senderId, textContent, chatId, chatType);
+        const handled = await handleAdmin(senderId, textContent, reply, chatId, chatType);
         if (handled) return;
       }
 
       if (textContent.startsWith("/dashboard")) {
-        await handleDashboard(senderId);
+        await handleDashboard(senderId, reply);
         return;
       }
 
       if (textContent.startsWith("/my")) {
-        await handleMy(senderId);
+        await handleMy(senderId, reply);
         return;
       }
 
       if (textContent.startsWith("/mr")) {
         const args = textContent.slice(3).trim();
-        await handleMr(senderId, args);
+        await handleMr(senderId, args, reply);
         return;
       }
 
@@ -138,17 +140,14 @@ feishu.post("/", async (c) => {
         textContent.startsWith("/dnd") ||
         textContent === "/settings"
       ) {
-        const handled = await handleMute(senderId, textContent);
+        const handled = await handleMute(senderId, textContent, reply);
         if (handled) return;
       }
 
       // Bind/unbind/status commands
-      const handled = await handleBind(senderId, textContent);
+      const handled = await handleBind(senderId, textContent, reply);
       if (!handled) {
-        await sendText(
-          senderId,
-          `未知指令。发送 /help 查看使用帮助。`
-        );
+        await reply.text("未知指令。发送 /help 查看使用帮助。");
       }
     } catch (err) {
       console.error("[feishu-cmd] Error handling command:", err);

@@ -1,5 +1,5 @@
-import { sendText } from "../notify/client.js";
 import { isAdmin } from "../store/admins.js";
+import type { Reply } from "./reply.js";
 
 const BASE_HELP = `Git-Feishu Bot 使用指南
 
@@ -36,6 +36,7 @@ const ADMIN_HELP = `
 🔧 管理员指令
 /admin digest            手动触发日报
 /admin setgroup          设置日报群（在群里发）
+/admin digest-source     日报来源(github/gitlab/both)
 /admin config            查看配置状态
 /admin stats             系统统计
 /admin add <open_id>     授权管理员（超管）
@@ -46,11 +47,11 @@ const FOOTER = `
 
 绑定后，当你在 Git 上被 @提及、被指派 Issue、被请求审核、MR 被合并/关闭、收到评论或 CI 失败时，将会收到飞书私聊通知。`;
 
-export async function handleHelp(openId: string): Promise<void> {
+export async function handleHelp(openId: string, reply: Reply): Promise<void> {
   let text = BASE_HELP;
   if (isAdmin(openId)) {
     text += ADMIN_HELP;
   }
   text += FOOTER;
-  await sendText(openId, text);
+  await reply.text(text);
 }

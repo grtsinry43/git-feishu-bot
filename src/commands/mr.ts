@@ -1,13 +1,13 @@
-import { sendCard } from "../notify/client.js";
 import { findByFeishuOpenId } from "../store/users.js";
 import * as github from "../fetcher/github.js";
 import * as gitlab from "../fetcher/gitlab.js";
 import { timeAgo } from "../notify/cards/utils.js";
+import type { Reply } from "./reply.js";
 
-export async function handleMr(openId: string, args: string): Promise<void> {
+export async function handleMr(openId: string, args: string, reply: Reply): Promise<void> {
   const bindings = findByFeishuOpenId(openId);
   if (bindings.length === 0) {
-    await sendCard(openId, {
+    await reply.card({
       config: { wide_screen_mode: true },
       header: {
         title: { tag: "plain_text", content: "🔀 MR 列表" },
@@ -87,7 +87,7 @@ export async function handleMr(openId: string, args: string): Promise<void> {
     sections.push(isStale ? "没有滞留超过 3 天的 MR。" : "当前没有 Open MR。");
   }
 
-  await sendCard(openId, {
+  await reply.card({
     config: { wide_screen_mode: true },
     header: {
       title: {
