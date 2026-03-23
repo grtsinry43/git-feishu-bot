@@ -7,11 +7,22 @@ import { handleMy } from "./my.js";
 import { handleMr } from "./mr.js";
 import { handleMute } from "./mute.js";
 import { sendText } from "../notify/client.js";
+import { decryptFeishuEvent } from "./decrypt.js";
 
 const feishu = new Hono();
 
 feishu.post("/", async (c) => {
-  const body = await c.req.json();
+  let body = await c.req.json();
+
+  // Decrypt if encrypted
+  if (body.encrypt && config.feishu.encryptKey) {
+    try {
+      body = decryptFeishuEvent(body.encrypt, config.feishu.encryptKey);
+    } catch (err) {
+      console.error("[feishu-cmd] Failed to decrypt event:", err);
+      return c.json({ error: "Decryption failed" }, 400);
+    }
+  }
 
   // URL verification challenge
   if (body.type === "url_verification") {
