@@ -2,13 +2,15 @@ import { config } from "../config.js";
 import { queryEvents } from "../store/events.js";
 import { sendGroupCard } from "../notify/client.js";
 import { buildDailyDigestCard } from "../notify/cards/daily-digest.js";
+import { getSetting } from "../store/settings.js";
 import * as github from "../fetcher/github.js";
 import * as gitlab from "../fetcher/gitlab.js";
 
 export async function sendDailyDigest(): Promise<void> {
-  const chatId = config.feishuGroupChatId;
+  // DB setting takes priority over env var
+  const chatId = getSetting("digest_chat_id") ?? config.feishuGroupChatId;
   if (!chatId) {
-    console.log("[digest] No FEISHU_GROUP_CHAT_ID configured, skipping daily digest");
+    console.log("[digest] No digest group configured. Use /admin setgroup in a group chat.");
     return;
   }
 

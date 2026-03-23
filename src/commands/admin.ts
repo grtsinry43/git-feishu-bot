@@ -1,6 +1,7 @@
 import { sendText } from "../notify/client.js";
 import { config } from "../config.js";
 import { isAdmin, isSuperAdmin, addAdmin, removeAdmin, listAdmins } from "../store/admins.js";
+import { getSetting, setSetting } from "../store/settings.js";
 import { sendDailyDigest } from "../digest/daily.js";
 import { getDb } from "../store/db.js";
 import { events, userMapping, silenceRules } from "../store/schema.js";
@@ -8,7 +9,9 @@ import { count } from "drizzle-orm";
 
 export async function handleAdmin(
   openId: string,
-  text: string
+  text: string,
+  chatId?: string,
+  chatType?: string
 ): Promise<boolean> {
   if (!text.startsWith("/admin")) return false;
 
@@ -29,9 +32,21 @@ export async function handleAdmin(
     return true;
   }
 
+  // /admin setgroup — must be sent in a group chat
+  if (args === "setgroup") {
+    if (chatType !== "group" || !chatId) {
+      await sendText(openId, "请在群聊中发送此指令，机器人会自动识别群 ID。");
+      return true;
+    }
+    setSetting("digest_chat_id", chatId);
+    await sendText(openId, `已设置日报群：${chatId}\n后续日报将发送到此群。`);
+    return true;
+  }
+
   // /admin config
   if (args === "config") {
     const status = (val: string) => (val ? "✓" : "✗");
+    const digestChatId = getSetting("digest_chat_id") ?? config.feishuGroupChatId;
     const lines = [
       "当前配置状态：",
       `GitHub Webhook Secret: ${status(config.github.webhookSecret)}`,
@@ -41,7 +56,7 @@ export async function handleAdmin(
       `GitLab URL: ${config.gitlab.url}`,
       `Feishu App ID: ${status(config.feishu.appId)}`,
       `Feishu Encrypt Key: ${status(config.feishu.encryptKey)}`,
-      `Feishu Group Chat ID: ${status(config.feishuGroupChatId)}`,
+      `日报群: ${digestChatId ? `${status(digestChatId)} (${digestChatId})` : "✗ 未设置，使用 /admin setgroup"}`,
       `Redis URL: ${status(config.redis.url)}`,
       `Timezone: ${config.timezone}`,
       `Port: ${config.port}`,
@@ -116,12 +131,13 @@ export async function handleAdmin(
   // /admin help or unknown
   const helpLines = [
     "管理员指令：",
-    "/admin digest    手动触发日报",
-    "/admin config    查看配置状态",
-    "/admin stats     系统统计",
-    "/admin add <id>  授权管理员（超管）",
+    "/admin digest      手动触发日报",
+    "/admin setgroup    设置日报群（在群里发）",
+    "/admin config      查看配置状态",
+    "/admin stats       系统统计",
+    "/admin add <id>    授权管理员（超管）",
     "/admin remove <id> 取消授权（超管）",
-    "/admin list      查看管理员列表",
+    "/admin list        查看管理员列表",
   ];
   await sendText(openId, helpLines.join("\n"));
   return true;

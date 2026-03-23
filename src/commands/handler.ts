@@ -61,6 +61,9 @@ feishu.post("/", async (c) => {
     return c.json({ ok: true });
   }
 
+  const chatId = message.chat_id as string | undefined;
+  const chatType = message.chat_type as string | undefined; // "p2p" or "group"
+
   // Parse the text content
   let textContent: string;
   try {
@@ -81,8 +84,17 @@ feishu.post("/", async (c) => {
         return;
       }
 
+      if (textContent === "/whoami") {
+        const info = [`你的 Open ID：\`${senderId}\``];
+        if (chatType === "group" && chatId) {
+          info.push(`当前群 Chat ID：\`${chatId}\``);
+        }
+        await sendText(senderId, info.join("\n"));
+        return;
+      }
+
       if (textContent.startsWith("/admin")) {
-        const handled = await handleAdmin(senderId, textContent);
+        const handled = await handleAdmin(senderId, textContent, chatId, chatType);
         if (handled) return;
       }
 
