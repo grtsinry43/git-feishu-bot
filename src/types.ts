@@ -1,6 +1,13 @@
 export type GitSource = "github" | "gitlab";
 
-export type EventType = "review_requested" | "issue_assigned" | "mention";
+export type EventType =
+  | "review_requested"
+  | "issue_assigned"
+  | "mention"
+  | "mr_merged"
+  | "mr_closed"
+  | "mr_commented"
+  | "pipeline_failed";
 
 export interface GitEvent {
   id: string;
@@ -26,6 +33,9 @@ export interface GitEvent {
     changedFiles?: number;
     labels?: string[];
     commentBody?: string;
+    pipelineId?: number;
+    failedStage?: string;
+    pipelineUrl?: string;
   };
   timestamp: string;
 }

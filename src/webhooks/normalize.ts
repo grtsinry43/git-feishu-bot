@@ -84,33 +84,36 @@ export function normalizeGitHubEvent(
     };
   }
 
-  // Mentions in issue comments
+  // Mentions in issue comments (non-PR issues only — PR comments handled below)
   if (eventName === "issue_comment" && body.action === "created" && body.comment) {
-    const comment = body.comment;
-    const mentions = extractMentions(comment.body ?? "");
-    // Filter out the actor themselves
-    const targets = mentions.filter((u) => u !== actor.username);
-    if (targets.length === 0) return null;
+    const isPr = !!body.issue?.pull_request;
+    if (!isPr) {
+      const comment = body.comment;
+      const mentions = extractMentions(comment.body ?? "");
+      const targets = mentions.filter((u) => u !== actor.username);
+      if (targets.length === 0) return null;
 
-    const issue = body.issue;
-    return {
-      id: nanoid(),
-      source: "github",
-      eventType: "mention",
-      actor,
-      targets,
-      repo,
-      payload: {
-        title: issue.title,
-        url: comment.html_url,
-        number: issue.number,
-        commentBody: comment.body,
-      },
-      timestamp: comment.created_at ?? new Date().toISOString(),
-    };
+      const issue = body.issue;
+      return {
+        id: nanoid(),
+        source: "github",
+        eventType: "mention",
+        actor,
+        targets,
+        repo,
+        payload: {
+          title: issue.title,
+          url: comment.html_url,
+          number: issue.number,
+          commentBody: comment.body,
+        },
+        timestamp: comment.created_at ?? new Date().toISOString(),
+      };
+    }
+    // PR comments fall through to the mr_commented / mention handler below
   }
 
-  // Mentions in PR review comments
+  // Mentions in PR review comments (non-created actions are ignored)
   if (
     eventName === "pull_request_review_comment" &&
     body.action === "created" &&
@@ -119,23 +122,140 @@ export function normalizeGitHubEvent(
     const comment = body.comment;
     const mentions = extractMentions(comment.body ?? "");
     const targets = mentions.filter((u) => u !== actor.username);
-    if (targets.length === 0) return null;
+    if (targets.length > 0) {
+      const pr = body.pull_request;
+      return {
+        id: nanoid(),
+        source: "github",
+        eventType: "mention",
+        actor,
+        targets,
+        repo,
+        payload: {
+          title: pr.title,
+          url: comment.html_url,
+          number: pr.number,
+          commentBody: comment.body,
+        },
+        timestamp: comment.created_at ?? new Date().toISOString(),
+      };
+    }
+    // No mentions → fall through to mr_commented below
+  }
 
+  // PR merged
+  if (
+    eventName === "pull_request" &&
+    body.action === "closed" &&
+    body.pull_request?.merged === true
+  ) {
     const pr = body.pull_request;
+    const creatorUsername = pr.user?.login as string | undefined;
+    if (!creatorUsername || creatorUsername === actor.username) return null;
+
     return {
       id: nanoid(),
       source: "github",
-      eventType: "mention",
+      eventType: "mr_merged",
       actor,
-      targets,
+      targets: [creatorUsername],
       repo,
       payload: {
         title: pr.title,
-        url: comment.html_url,
+        url: pr.html_url,
         number: pr.number,
+        sourceBranch: pr.head?.ref,
+        targetBranch: pr.base?.ref,
+      },
+      timestamp: pr.merged_at ?? new Date().toISOString(),
+    };
+  }
+
+  // PR closed (not merged)
+  if (
+    eventName === "pull_request" &&
+    body.action === "closed" &&
+    !body.pull_request?.merged
+  ) {
+    const pr = body.pull_request;
+    const creatorUsername = pr.user?.login as string | undefined;
+    if (!creatorUsername || creatorUsername === actor.username) return null;
+
+    return {
+      id: nanoid(),
+      source: "github",
+      eventType: "mr_closed",
+      actor,
+      targets: [creatorUsername],
+      repo,
+      payload: {
+        title: pr.title,
+        url: pr.html_url,
+        number: pr.number,
+        sourceBranch: pr.head?.ref,
+        targetBranch: pr.base?.ref,
+      },
+      timestamp: pr.closed_at ?? new Date().toISOString(),
+    };
+  }
+
+  // PR / issue comment → mr_commented (notify MR author)
+  if (
+    (eventName === "issue_comment" || eventName === "pull_request_review_comment") &&
+    body.action === "created" &&
+    body.comment
+  ) {
+    // Only for PRs: issue_comment on a PR has pull_request key
+    const pr = body.pull_request ?? body.issue?.pull_request;
+    if (!pr) return null;
+
+    const prAuthor =
+      (body.pull_request?.user?.login as string | undefined) ??
+      (body.issue?.user?.login as string | undefined);
+    if (!prAuthor || prAuthor === actor.username) return null;
+
+    const comment = body.comment;
+    return {
+      id: nanoid(),
+      source: "github",
+      eventType: "mr_commented",
+      actor,
+      targets: [prAuthor],
+      repo,
+      payload: {
+        title: body.pull_request?.title ?? body.issue?.title,
+        url: comment.html_url,
+        number: body.pull_request?.number ?? body.issue?.number,
         commentBody: comment.body,
       },
       timestamp: comment.created_at ?? new Date().toISOString(),
+    };
+  }
+
+  // Workflow run failed → pipeline_failed
+  if (
+    eventName === "workflow_run" &&
+    body.action === "completed" &&
+    body.workflow_run?.conclusion === "failure"
+  ) {
+    const run = body.workflow_run;
+    const triggerActor = run.triggering_actor?.login ?? run.head_commit?.author?.username;
+    if (!triggerActor) return null;
+
+    return {
+      id: nanoid(),
+      source: "github",
+      eventType: "pipeline_failed",
+      actor: { username: triggerActor },
+      targets: [triggerActor],
+      repo,
+      payload: {
+        title: `${run.name} #${run.run_number}`,
+        url: run.html_url,
+        pipelineId: run.id,
+        pipelineUrl: run.html_url,
+      },
+      timestamp: run.updated_at ?? new Date().toISOString(),
     };
   }
 
@@ -164,13 +284,13 @@ export function normalizeGitLabEvent(
       }
     : { username: "unknown" };
 
-  // MR reviewer added
+  // MR events
   if (objectKind === "merge_request") {
     const attrs = body.object_attributes;
     const action = attrs?.action as string | undefined;
 
+    // MR reviewer added
     if (action === "update" && body.reviewers) {
-      // Check if reviewers were actually changed by comparing old and new
       const changes = body.changes;
       if (changes?.reviewers) {
         const previousIds = new Set(
@@ -198,6 +318,59 @@ export function normalizeGitLabEvent(
             timestamp: attrs.updated_at ?? new Date().toISOString(),
           };
         }
+      }
+    }
+
+    // MR merged
+    if (action === "merge") {
+      // Notify assignees who aren't the merger
+      const targets: string[] = [];
+      for (const a of body.assignees ?? []) {
+        if (a.username !== actor.username) targets.push(a.username);
+      }
+      if (targets.length > 0) {
+        return {
+          id: nanoid(),
+          source: "gitlab",
+          eventType: "mr_merged",
+          actor,
+          targets,
+          repo,
+          payload: {
+            title: attrs.title,
+            url: attrs.url,
+            number: attrs.iid,
+            sourceBranch: attrs.source_branch,
+            targetBranch: attrs.target_branch,
+          },
+          timestamp: attrs.updated_at ?? new Date().toISOString(),
+        };
+      }
+    }
+
+    // MR closed (not merged)
+    if (action === "close") {
+      const targets: string[] = [];
+      for (const a of body.assignees ?? []) {
+        if (a.username !== actor.username) targets.push(a.username);
+      }
+      if (targets.length > 0) {
+        return {
+          id: nanoid(),
+          source: "gitlab",
+          eventType: "mr_closed",
+          actor,
+          targets,
+          repo,
+          payload: {
+            title: attrs.title,
+            url: attrs.url,
+            number: attrs.iid,
+            sourceBranch: attrs.source_branch,
+            targetBranch: attrs.target_branch,
+          },
+          timestamp: attrs.updated_at ?? new Date().toISOString(),
+        };
       }
     }
   }
@@ -235,18 +408,16 @@ export function normalizeGitLabEvent(
     }
   }
 
-  // Note (comment) with mentions
+  // Note (comment)
   if (objectKind === "note") {
     const attrs = body.object_attributes;
     const noteBody = attrs?.note as string | undefined;
     if (!noteBody) return null;
 
-    const mentions = extractMentions(noteBody);
-    const targets = mentions.filter((u) => u !== actor.username);
-    if (targets.length === 0) return null;
-
-    // Determine the parent object (MR, issue, snippet, commit)
     const noteable = attrs.noteable_type as string;
+    const events: GitEvent[] = [];
+
+    // Determine parent object
     let title = "";
     let number: number | undefined;
     if (noteable === "MergeRequest" && body.merge_request) {
@@ -257,21 +428,86 @@ export function normalizeGitLabEvent(
       number = body.issue.iid;
     }
 
-    return {
-      id: nanoid(),
-      source: "gitlab",
-      eventType: "mention",
-      actor,
-      targets,
-      repo,
-      payload: {
-        title,
-        url: attrs.url,
-        number,
-        commentBody: noteBody,
-      },
-      timestamp: attrs.created_at ?? new Date().toISOString(),
-    };
+    // 1) mention event (existing logic)
+    const mentions = extractMentions(noteBody);
+    const mentionTargets = mentions.filter((u) => u !== actor.username);
+    if (mentionTargets.length > 0) {
+      events.push({
+        id: nanoid(),
+        source: "gitlab",
+        eventType: "mention",
+        actor,
+        targets: mentionTargets,
+        repo,
+        payload: {
+          title,
+          url: attrs.url,
+          number,
+          commentBody: noteBody,
+        },
+        timestamp: attrs.created_at ?? new Date().toISOString(),
+      });
+    }
+
+    // 2) mr_commented — notify MR author (if comment is on a MR)
+    if (noteable === "MergeRequest" && body.merge_request) {
+      const mrAuthorUsername = body.merge_request.author?.username as string | undefined;
+      if (
+        mrAuthorUsername &&
+        mrAuthorUsername !== actor.username &&
+        !mentionTargets.includes(mrAuthorUsername) // avoid duplicate with mention
+      ) {
+        events.push({
+          id: nanoid(),
+          source: "gitlab",
+          eventType: "mr_commented",
+          actor,
+          targets: [mrAuthorUsername],
+          repo,
+          payload: {
+            title,
+            url: attrs.url,
+            number,
+            commentBody: noteBody,
+          },
+          timestamp: attrs.created_at ?? new Date().toISOString(),
+        });
+      }
+    }
+
+    // Return the first event (mention takes priority); extra events handled by caller
+    return events[0] ?? null;
+  }
+
+  // Pipeline failed
+  if (objectKind === "pipeline") {
+    const attrs = body.object_attributes;
+    if (attrs?.status === "failed") {
+      const triggerUser = body.user?.username as string | undefined;
+      if (!triggerUser) return null;
+
+      // Find the failed stage name
+      const failedBuild = (body.builds ?? []).find(
+        (b: any) => b.status === "failed"
+      );
+
+      return {
+        id: nanoid(),
+        source: "gitlab",
+        eventType: "pipeline_failed",
+        actor: { username: triggerUser },
+        targets: [triggerUser],
+        repo,
+        payload: {
+          title: `Pipeline #${attrs.id}`,
+          url: `${repo.url}/-/pipelines/${attrs.id}`,
+          pipelineId: attrs.id,
+          failedStage: failedBuild?.stage,
+          pipelineUrl: `${repo.url}/-/pipelines/${attrs.id}`,
+        },
+        timestamp: attrs.created_at ?? new Date().toISOString(),
+      };
+    }
   }
 
   return null;

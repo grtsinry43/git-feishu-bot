@@ -28,5 +28,10 @@ export const config = {
   database: {
     path: env("DATABASE_PATH", "./data/bot.db"),
   },
+  redis: {
+    url: env("REDIS_URL", "redis://localhost:6379"),
+  },
+  feishuGroupChatId: env("FEISHU_GROUP_CHAT_ID", ""),
+  timezone: env("TIMEZONE", "Asia/Shanghai"),
   port: parseInt(env("PORT", "3000"), 10),
 } as const;

@@ -1,4 +1,15 @@
 services:
+  redis:
+    image: redis:7-alpine
+    volumes:
+      - redis-data:/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 3
+
   bot:
     build: .
     ports:
@@ -9,7 +20,11 @@ services:
       - .env
     environment:
       - DATABASE_PATH=/app/data/bot.db
+      - REDIS_URL=redis://redis:6379
       - PORT=3000
+    depends_on:
+      redis:
+        condition: service_healthy
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/health"]
@@ -19,3 +34,4 @@ services:
 
 volumes:
   bot-data:
+  redis-data:

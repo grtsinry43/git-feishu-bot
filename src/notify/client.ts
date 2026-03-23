@@ -79,6 +79,39 @@ export async function sendCard(
   }
 }
 
+export async function sendGroupCard(
+  chatId: string,
+  cardJson: Record<string, any>
+): Promise<void> {
+  const token = await getTenantAccessToken();
+
+  const res = await fetch(
+    `${FEISHU_BASE}/im/v1/messages?receive_id_type=chat_id`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        receive_id: chatId,
+        msg_type: "interactive",
+        content: JSON.stringify(cardJson),
+      }),
+    }
+  );
+
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`Failed to send group card: ${res.status} ${text}`);
+  }
+
+  const data = (await res.json()) as { code: number; msg: string };
+  if (data.code !== 0) {
+    throw new Error(`Feishu group send error: ${data.msg}`);
+  }
+}
+
 export async function sendText(
   openId: string,
   text: string

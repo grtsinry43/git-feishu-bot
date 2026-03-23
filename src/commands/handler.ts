@@ -2,6 +2,10 @@ import { Hono } from "hono";
 import { config } from "../config.js";
 import { handleBind } from "./bind.js";
 import { handleHelp } from "./help.js";
+import { handleDashboard } from "./dashboard.js";
+import { handleMy } from "./my.js";
+import { handleMr } from "./mr.js";
+import { handleMute } from "./mute.js";
 import { sendText } from "../notify/client.js";
 
 const feishu = new Hono();
@@ -54,10 +58,10 @@ feishu.post("/", async (c) => {
     return c.json({ ok: true });
   }
 
-  // Strip @bot mention prefix (飞书 sends @_user_1 prefix)
+  // Strip @bot mention prefix
   textContent = textContent.replace(/@_user_\d+\s*/g, "").trim();
 
-  // Route command - fire and forget, respond to feishu immediately
+  // Route command - fire and forget
   (async () => {
     try {
       if (textContent.startsWith("/help") || textContent === "帮助") {
@@ -65,6 +69,34 @@ feishu.post("/", async (c) => {
         return;
       }
 
+      if (textContent.startsWith("/dashboard")) {
+        await handleDashboard(senderId);
+        return;
+      }
+
+      if (textContent.startsWith("/my")) {
+        await handleMy(senderId);
+        return;
+      }
+
+      if (textContent.startsWith("/mr")) {
+        const args = textContent.slice(3).trim();
+        await handleMr(senderId, args);
+        return;
+      }
+
+      // Mute/unmute/dnd/settings commands
+      if (
+        textContent.startsWith("/mute") ||
+        textContent.startsWith("/unmute") ||
+        textContent.startsWith("/dnd") ||
+        textContent === "/settings"
+      ) {
+        const handled = await handleMute(senderId, textContent);
+        if (handled) return;
+      }
+
+      // Bind/unbind/status commands
       const handled = await handleBind(senderId, textContent);
       if (!handled) {
         await sendText(
