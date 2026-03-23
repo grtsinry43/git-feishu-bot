@@ -46,7 +46,7 @@ export async function handleAdmin(
   // /admin config
   if (args === "config") {
     const status = (val: string) => (val ? "✓" : "✗");
-    const digestChatId = getSetting("digest_chat_id") ?? config.feishuGroupChatId;
+    const digestChatId = getSetting("digest_chat_id");
     const lines = [
       "当前配置状态：",
       `GitHub Webhook Secret: ${status(config.github.webhookSecret)}`,

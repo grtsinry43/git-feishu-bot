@@ -8,7 +8,7 @@ import * as gitlab from "../fetcher/gitlab.js";
 
 export async function sendDailyDigest(): Promise<void> {
   // DB setting takes priority over env var
-  const chatId = getSetting("digest_chat_id") ?? config.feishuGroupChatId;
+  const chatId = getSetting("digest_chat_id");
   if (!chatId) {
     console.log("[digest] No digest group configured. Use /admin setgroup in a group chat.");
     return;

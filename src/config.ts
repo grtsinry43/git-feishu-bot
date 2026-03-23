@@ -31,7 +31,6 @@ export const config = {
   redis: {
     url: env("REDIS_URL", "redis://localhost:6379"),
   },
-  feishuGroupChatId: env("FEISHU_GROUP_CHAT_ID", ""),
   adminOpenIds: env("ADMIN_OPEN_IDS", "")
     .split(",")
     .map((s) => s.trim())
