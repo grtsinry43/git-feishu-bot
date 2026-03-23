@@ -7,7 +7,7 @@ import { handleMy } from "./my.js";
 import { handleMr } from "./mr.js";
 import { handleMute } from "./mute.js";
 import { handleAdmin } from "./admin.js";
-import { sendText, sendGroupText } from "../notify/client.js";
+import { sendText, sendGroupText, getBotOpenId } from "../notify/client.js";
 import { decryptFeishuEvent } from "./decrypt.js";
 
 const feishu = new Hono();
@@ -63,6 +63,21 @@ feishu.post("/", async (c) => {
 
   const chatId = message.chat_id as string | undefined;
   const chatType = message.chat_type as string | undefined; // "p2p" or "group"
+
+  // In group chats, only respond when the bot is @mentioned
+  if (chatType === "group") {
+    const mentions = (message.mentions ?? []) as { id?: { open_id?: string } }[];
+    let botMentioned = false;
+    try {
+      const botOpenId = await getBotOpenId();
+      botMentioned = mentions.some((m) => m.id?.open_id === botOpenId);
+    } catch (err) {
+      console.error("[feishu-cmd] Failed to get bot open_id:", err);
+    }
+    if (!botMentioned) {
+      return c.json({ ok: true });
+    }
+  }
 
   // Parse the text content
   let textContent: string;

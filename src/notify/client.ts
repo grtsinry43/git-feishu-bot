@@ -46,6 +46,35 @@ async function getTenantAccessToken(): Promise<string> {
   return cachedToken.token;
 }
 
+let cachedBotOpenId: string | null = null;
+
+export async function getBotOpenId(): Promise<string> {
+  if (cachedBotOpenId) return cachedBotOpenId;
+
+  const token = await getTenantAccessToken();
+  const res = await fetch(`${FEISHU_BASE}/bot/v3/info/`, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+
+  if (!res.ok) {
+    throw new Error(`Failed to get bot info: ${res.status}`);
+  }
+
+  const data = (await res.json()) as {
+    code: number;
+    msg: string;
+    bot: { open_id: string };
+  };
+
+  if (data.code !== 0) {
+    throw new Error(`Feishu bot info error: ${data.msg}`);
+  }
+
+  cachedBotOpenId = data.bot.open_id;
+  console.log(`[feishu] Bot open_id: ${cachedBotOpenId}`);
+  return cachedBotOpenId;
+}
+
 export async function sendCard(
   openId: string,
   cardJson: Record<string, any>
