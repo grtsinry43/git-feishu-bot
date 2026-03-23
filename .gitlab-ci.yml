@@ -8,6 +8,8 @@ variables:
 # ─── 类型检查 ────────────────────────────────────────────────────────
 typecheck:
   stage: lint
+  tags:
+    - node
   image: node:20-alpine
   before_script:
     - corepack enable && corepack prepare pnpm@latest --activate
@@ -22,6 +24,8 @@ typecheck:
 # ─── 部署（推模式：CI rsync → 服务器 docker compose up）─────────────
 deploy:
   stage: deploy
+  tags:
+    - node
   image: alpine:latest
   before_script:
     - apk add --no-cache openssh-client rsync
