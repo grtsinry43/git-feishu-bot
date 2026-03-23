@@ -6,6 +6,7 @@ import { handleDashboard } from "./dashboard.js";
 import { handleMy } from "./my.js";
 import { handleMr } from "./mr.js";
 import { handleMute } from "./mute.js";
+import { handleAdmin } from "./admin.js";
 import { sendText } from "../notify/client.js";
 import { decryptFeishuEvent } from "./decrypt.js";
 
@@ -78,6 +79,11 @@ feishu.post("/", async (c) => {
       if (textContent.startsWith("/help") || textContent === "帮助") {
         await handleHelp(senderId);
         return;
+      }
+
+      if (textContent.startsWith("/admin")) {
+        const handled = await handleAdmin(senderId, textContent);
+        if (handled) return;
       }
 
       if (textContent.startsWith("/dashboard")) {

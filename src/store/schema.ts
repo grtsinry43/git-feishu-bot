@@ -37,6 +37,15 @@ export const events = sqliteTable("events", {
     .$defaultFn(() => new Date().toISOString()),
 });
 
+export const admins = sqliteTable("admins", {
+  id: integer("id").primaryKey({ autoIncrement: true }),
+  feishuOpenId: text("feishu_openid").notNull().unique(),
+  grantedBy: text("granted_by").notNull(),
+  createdAt: text("created_at")
+    .notNull()
+    .$defaultFn(() => new Date().toISOString()),
+});
+
 export const silenceRules = sqliteTable("silence_rules", {
   id: integer("id").primaryKey({ autoIncrement: true }),
   feishuOpenId: text("feishu_openid").notNull(),

@@ -29,6 +29,14 @@ const HELP_TEXT = `Git-Feishu Bot 使用指南
 
 /help                    显示此帮助信息
 
+🔧 管理员指令
+/admin digest            手动触发日报
+/admin config            查看配置状态
+/admin stats             系统统计
+/admin add <open_id>     授权管理员（超管）
+/admin remove <open_id>  取消授权（超管）
+/admin list              查看管理员列表
+
 绑定后，当你在 Git 上被 @提及、被指派 Issue、被请求审核、MR 被合并/关闭、收到评论或 CI 失败时，将会收到飞书私聊通知。`;
 
 export async function handleHelp(openId: string): Promise<void> {
