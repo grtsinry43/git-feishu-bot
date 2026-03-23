@@ -32,6 +32,41 @@ export function normalizeGitHubEvent(
       }
     : { username: "unknown" };
 
+  // PR opened — notify assignees and requested reviewers
+  if (
+    eventName === "pull_request" &&
+    body.action === "opened"
+  ) {
+    const pr = body.pull_request;
+    const targets: string[] = [];
+    for (const a of pr.assignees ?? []) {
+      if (a.login !== actor.username) targets.push(a.login);
+    }
+    for (const r of pr.requested_reviewers ?? []) {
+      if (r.login !== actor.username && !targets.includes(r.login)) {
+        targets.push(r.login);
+      }
+    }
+    if (targets.length > 0) {
+      return {
+        id: nanoid(),
+        source: "github",
+        eventType: "mr_opened",
+        actor,
+        targets,
+        repo,
+        payload: {
+          title: pr.title,
+          url: pr.html_url,
+          number: pr.number,
+          sourceBranch: pr.head?.ref,
+          targetBranch: pr.base?.ref,
+        },
+        timestamp: pr.created_at ?? new Date().toISOString(),
+      };
+    }
+  }
+
   // PR review requested
   if (
     eventName === "pull_request" &&
@@ -84,31 +119,117 @@ export function normalizeGitHubEvent(
     };
   }
 
-  // Mentions in issue comments (non-PR issues only — PR comments handled below)
-  if (eventName === "issue_comment" && body.action === "created" && body.comment) {
-    const isPr = !!body.issue?.pull_request;
-    if (!isPr) {
-      const comment = body.comment;
-      const mentions = extractMentions(comment.body ?? "");
-      const targets = mentions.filter((u) => u !== actor.username);
-      if (targets.length === 0) return null;
-
-      const issue = body.issue;
+  // PR review submitted → approved
+  if (
+    eventName === "pull_request_review" &&
+    body.action === "submitted" &&
+    body.review?.state === "approved"
+  ) {
+    const pr = body.pull_request;
+    const prAuthor = pr.user?.login as string | undefined;
+    if (prAuthor && prAuthor !== actor.username) {
       return {
         id: nanoid(),
         source: "github",
-        eventType: "mention",
+        eventType: "mr_approved",
+        actor,
+        targets: [prAuthor],
+        repo,
+        payload: {
+          title: pr.title,
+          url: pr.html_url,
+          number: pr.number,
+          sourceBranch: pr.head?.ref,
+          targetBranch: pr.base?.ref,
+          approver: actor.username,
+        },
+        timestamp: body.review.submitted_at ?? new Date().toISOString(),
+      };
+    }
+  }
+
+  // Issue closed — notify assignees
+  if (
+    eventName === "issues" &&
+    body.action === "closed"
+  ) {
+    const issue = body.issue;
+    const targets: string[] = [];
+    for (const a of issue.assignees ?? []) {
+      if (a.login !== actor.username) targets.push(a.login);
+    }
+    // Also notify issue author
+    const issueAuthor = issue.user?.login as string | undefined;
+    if (issueAuthor && issueAuthor !== actor.username && !targets.includes(issueAuthor)) {
+      targets.push(issueAuthor);
+    }
+    if (targets.length > 0) {
+      return {
+        id: nanoid(),
+        source: "github",
+        eventType: "issue_closed",
         actor,
         targets,
         repo,
         payload: {
           title: issue.title,
-          url: comment.html_url,
+          url: issue.html_url,
           number: issue.number,
-          commentBody: comment.body,
+          labels: issue.labels?.map((l: any) => l.name) ?? [],
         },
-        timestamp: comment.created_at ?? new Date().toISOString(),
+        timestamp: issue.closed_at ?? new Date().toISOString(),
       };
+    }
+  }
+
+  // Issue comments (non-PR) — mention + notify author
+  if (eventName === "issue_comment" && body.action === "created" && body.comment) {
+    const isPr = !!body.issue?.pull_request;
+    if (!isPr) {
+      const comment = body.comment;
+      const issue = body.issue;
+      const mentions = extractMentions(comment.body ?? "");
+      const mentionTargets = mentions.filter((u) => u !== actor.username);
+
+      if (mentionTargets.length > 0) {
+        return {
+          id: nanoid(),
+          source: "github",
+          eventType: "mention",
+          actor,
+          targets: mentionTargets,
+          repo,
+          payload: {
+            title: issue.title,
+            url: comment.html_url,
+            number: issue.number,
+            commentBody: comment.body,
+          },
+          timestamp: comment.created_at ?? new Date().toISOString(),
+        };
+      }
+
+      // No mentions — notify issue author
+      const issueAuthor = issue.user?.login as string | undefined;
+      if (issueAuthor && issueAuthor !== actor.username) {
+        return {
+          id: nanoid(),
+          source: "github",
+          eventType: "mr_commented",
+          actor,
+          targets: [issueAuthor],
+          repo,
+          payload: {
+            title: issue.title,
+            url: comment.html_url,
+            number: issue.number,
+            commentBody: comment.body,
+          },
+          timestamp: comment.created_at ?? new Date().toISOString(),
+        };
+      }
+
+      return null;
     }
     // PR comments fall through to the mr_commented / mention handler below
   }
@@ -232,6 +353,29 @@ export function normalizeGitHubEvent(
     };
   }
 
+  // Deployment status
+  if (eventName === "deployment_status") {
+    const state = body.deployment_status?.state as string | undefined;
+    const deployUser = body.deployment?.creator?.login as string | undefined;
+    if (deployUser && (state === "success" || state === "failure")) {
+      const env = body.deployment?.environment as string | undefined;
+      return {
+        id: nanoid(),
+        source: "github",
+        eventType: state === "success" ? "deploy_success" : "deploy_failed",
+        actor: { username: deployUser },
+        targets: [deployUser],
+        repo,
+        payload: {
+          title: `${env ?? "unknown"} deployment`,
+          url: body.deployment_status?.target_url ?? body.deployment?.url ?? repo.url,
+          environment: env,
+        },
+        timestamp: body.deployment_status?.created_at ?? new Date().toISOString(),
+      };
+    }
+  }
+
   // Workflow run failed → pipeline_failed
   if (
     eventName === "workflow_run" &&
@@ -267,7 +411,7 @@ export function normalizeGitHubEvent(
 export function normalizeGitLabEvent(
   objectKind: string,
   body: Record<string, any>
-): GitEvent | null {
+): GitEvent | GitEvent[] | null {
   const project = body.project;
   const repo = project
     ? {
@@ -290,43 +434,159 @@ export function normalizeGitLabEvent(
     const action = attrs?.action as string | undefined;
 
     // MR reviewer added
-    if (action === "update" && body.reviewers) {
-      const changes = body.changes;
-      if (changes?.reviewers) {
-        const previousIds = new Set(
-          (changes.reviewers.previous ?? []).map((r: any) => r.username)
-        );
-        const newReviewers = (changes.reviewers.current ?? [])
-          .filter((r: any) => !previousIds.has(r.username))
-          .map((r: any) => r.username as string);
+    if (action === "update" && body.changes?.reviewers) {
+      const previousIds = new Set(
+        (body.changes.reviewers.previous ?? []).map((r: any) => r.username)
+      );
+      const newReviewers = (body.changes.reviewers.current ?? [])
+        .filter((r: any) => !previousIds.has(r.username))
+        .map((r: any) => r.username as string);
 
-        if (newReviewers.length > 0) {
-          return {
-            id: nanoid(),
-            source: "gitlab",
-            eventType: "review_requested",
-            actor,
-            targets: newReviewers,
-            repo,
-            payload: {
-              title: attrs.title,
-              url: attrs.url,
-              number: attrs.iid,
-              sourceBranch: attrs.source_branch,
-              targetBranch: attrs.target_branch,
-            },
-            timestamp: attrs.updated_at ?? new Date().toISOString(),
-          };
-        }
+      if (newReviewers.length > 0) {
+        return {
+          id: nanoid(),
+          source: "gitlab",
+          eventType: "review_requested",
+          actor,
+          targets: newReviewers,
+          repo,
+          payload: {
+            title: attrs.title,
+            url: attrs.url,
+            number: attrs.iid,
+            sourceBranch: attrs.source_branch,
+            targetBranch: attrs.target_branch,
+          },
+          timestamp: attrs.updated_at ?? new Date().toISOString(),
+        };
       }
     }
 
-    // MR merged
-    if (action === "merge") {
-      // Notify assignees who aren't the merger
+    // MR assignee added
+    if (action === "update" && body.changes?.assignees) {
+      const previousIds = new Set(
+        (body.changes.assignees.previous ?? []).map((a: any) => a.username)
+      );
+      const newAssignees = (body.changes.assignees.current ?? [])
+        .filter((a: any) => !previousIds.has(a.username) && a.username !== actor.username)
+        .map((a: any) => a.username as string);
+
+      if (newAssignees.length > 0) {
+        return {
+          id: nanoid(),
+          source: "gitlab",
+          eventType: "issue_assigned",
+          actor,
+          targets: newAssignees,
+          repo,
+          payload: {
+            title: attrs.title,
+            url: attrs.url,
+            number: attrs.iid,
+            labels: body.labels?.map((l: any) => l.title) ?? [],
+          },
+          timestamp: attrs.updated_at ?? new Date().toISOString(),
+        };
+      }
+    }
+
+    // MR opened — notify assignees and reviewers
+    if (action === "open") {
       const targets: string[] = [];
       for (const a of body.assignees ?? []) {
         if (a.username !== actor.username) targets.push(a.username);
+      }
+      for (const r of body.reviewers ?? []) {
+        if (r.username !== actor.username && !targets.includes(r.username)) {
+          targets.push(r.username);
+        }
+      }
+      if (targets.length > 0) {
+        return {
+          id: nanoid(),
+          source: "gitlab",
+          eventType: "mr_opened",
+          actor,
+          targets,
+          repo,
+          payload: {
+            title: attrs.title,
+            url: attrs.url,
+            number: attrs.iid,
+            sourceBranch: attrs.source_branch,
+            targetBranch: attrs.target_branch,
+          },
+          timestamp: attrs.created_at ?? new Date().toISOString(),
+        };
+      }
+    }
+
+    // MR approved — notify MR author
+    if (action === "approved" || action === "approval") {
+      const mrAuthor = body.object_attributes?.last_commit?.author?.username
+        ?? (body.assignees?.[0]?.username as string | undefined);
+      // For approval events, the actor IS the approver
+      if (mrAuthor && mrAuthor !== actor.username) {
+        return {
+          id: nanoid(),
+          source: "gitlab",
+          eventType: "mr_approved",
+          actor,
+          targets: [mrAuthor],
+          repo,
+          payload: {
+            title: attrs.title,
+            url: attrs.url,
+            number: attrs.iid,
+            sourceBranch: attrs.source_branch,
+            targetBranch: attrs.target_branch,
+            approver: actor.username,
+          },
+          timestamp: attrs.updated_at ?? new Date().toISOString(),
+        };
+      }
+    }
+
+    // MR reopened — notify assignees
+    if (action === "reopen") {
+      const targets: string[] = [];
+      for (const a of body.assignees ?? []) {
+        if (a.username !== actor.username) targets.push(a.username);
+      }
+      if (targets.length > 0) {
+        return {
+          id: nanoid(),
+          source: "gitlab",
+          eventType: "mr_opened",
+          actor,
+          targets,
+          repo,
+          payload: {
+            title: attrs.title,
+            url: attrs.url,
+            number: attrs.iid,
+            sourceBranch: attrs.source_branch,
+            targetBranch: attrs.target_branch,
+          },
+          timestamp: attrs.updated_at ?? new Date().toISOString(),
+        };
+      }
+    }
+
+    // MR merged — notify author + assignees
+    if (action === "merge") {
+      const targets: string[] = [];
+      // Notify MR author
+      const mrAuthor = attrs.last_commit?.author?.username
+        ?? body.merge_request?.author?.username;
+      if (mrAuthor && mrAuthor !== actor.username) {
+        targets.push(mrAuthor);
+      }
+      // Notify assignees who aren't the merger or author
+      for (const a of body.assignees ?? []) {
+        if (a.username !== actor.username && !targets.includes(a.username)) {
+          targets.push(a.username);
+        }
       }
       if (targets.length > 0) {
         return {
@@ -348,11 +608,18 @@ export function normalizeGitLabEvent(
       }
     }
 
-    // MR closed (not merged)
+    // MR closed (not merged) — notify author + assignees
     if (action === "close") {
       const targets: string[] = [];
+      const mrAuthor = attrs.last_commit?.author?.username
+        ?? body.merge_request?.author?.username;
+      if (mrAuthor && mrAuthor !== actor.username) {
+        targets.push(mrAuthor);
+      }
       for (const a of body.assignees ?? []) {
-        if (a.username !== actor.username) targets.push(a.username);
+        if (a.username !== actor.username && !targets.includes(a.username)) {
+          targets.push(a.username);
+        }
       }
       if (targets.length > 0) {
         return {
@@ -375,11 +642,12 @@ export function normalizeGitLabEvent(
     }
   }
 
-  // Issue assigned
+  // Issue events
   if (objectKind === "issue") {
     const attrs = body.object_attributes;
     const action = attrs?.action as string | undefined;
 
+    // Issue assigned
     if (action === "update" && body.changes?.assignees) {
       const previousIds = new Set(
         (body.changes.assignees.previous ?? []).map((a: any) => a.username)
@@ -406,11 +674,71 @@ export function normalizeGitLabEvent(
         };
       }
     }
+
+    // Issue closed — notify assignees
+    if (action === "close") {
+      const targets: string[] = [];
+      for (const a of body.assignees ?? []) {
+        if (a.username !== actor.username) targets.push(a.username);
+      }
+      // Also notify author
+      const issueAuthor = attrs.author_id
+        ? (body.assignees ?? []).find((a: any) => a.id === attrs.author_id)?.username
+        : undefined;
+      if (issueAuthor && issueAuthor !== actor.username && !targets.includes(issueAuthor)) {
+        targets.push(issueAuthor);
+      }
+      if (targets.length > 0) {
+        return {
+          id: nanoid(),
+          source: "gitlab",
+          eventType: "issue_closed",
+          actor,
+          targets,
+          repo,
+          payload: {
+            title: attrs.title,
+            url: attrs.url,
+            number: attrs.iid,
+            labels: body.labels?.map((l: any) => l.title) ?? [],
+          },
+          timestamp: attrs.updated_at ?? new Date().toISOString(),
+        };
+      }
+    }
+
+    // Issue reopened — notify assignees
+    if (action === "reopen") {
+      const targets: string[] = [];
+      for (const a of body.assignees ?? []) {
+        if (a.username !== actor.username) targets.push(a.username);
+      }
+      if (targets.length > 0) {
+        return {
+          id: nanoid(),
+          source: "gitlab",
+          eventType: "issue_assigned",
+          actor,
+          targets,
+          repo,
+          payload: {
+            title: attrs.title,
+            url: attrs.url,
+            number: attrs.iid,
+            labels: body.labels?.map((l: any) => l.title) ?? [],
+          },
+          timestamp: attrs.updated_at ?? new Date().toISOString(),
+        };
+      }
+    }
   }
 
-  // Note (comment)
+  // Note (comment) — only handle new comments, not edits
   if (objectKind === "note") {
     const attrs = body.object_attributes;
+    const noteAction = attrs?.action as string | undefined;
+    if (noteAction && noteAction !== "create") return null;
+
     const noteBody = attrs?.note as string | undefined;
     if (!noteBody) return null;
 
@@ -426,6 +754,8 @@ export function normalizeGitLabEvent(
     } else if (noteable === "Issue" && body.issue) {
       title = body.issue.title;
       number = body.issue.iid;
+    } else if (noteable === "Commit" && body.commit) {
+      title = body.commit.message?.split("\n")[0] ?? "Commit";
     }
 
     // 1) mention event (existing logic)
@@ -475,8 +805,84 @@ export function normalizeGitLabEvent(
       }
     }
 
-    // Return the first event (mention takes priority); extra events handled by caller
-    return events[0] ?? null;
+    // 3) issue_commented — notify Issue author (if comment is on an Issue)
+    if (noteable === "Issue" && body.issue) {
+      const issueAuthorUsername = body.issue.author?.username as string | undefined;
+      if (
+        issueAuthorUsername &&
+        issueAuthorUsername !== actor.username &&
+        !mentionTargets.includes(issueAuthorUsername)
+      ) {
+        events.push({
+          id: nanoid(),
+          source: "gitlab",
+          eventType: "mr_commented",
+          actor,
+          targets: [issueAuthorUsername],
+          repo,
+          payload: {
+            title,
+            url: attrs.url,
+            number,
+            commentBody: noteBody,
+          },
+          timestamp: attrs.created_at ?? new Date().toISOString(),
+        });
+      }
+    }
+
+    // 4) Commit comment — notify commit author
+    if (noteable === "Commit" && body.commit) {
+      const commitAuthor = body.commit.author?.username as string | undefined;
+      if (
+        commitAuthor &&
+        commitAuthor !== actor.username &&
+        !mentionTargets.includes(commitAuthor)
+      ) {
+        events.push({
+          id: nanoid(),
+          source: "gitlab",
+          eventType: "mr_commented",
+          actor,
+          targets: [commitAuthor],
+          repo,
+          payload: {
+            title,
+            url: attrs.url,
+            number,
+            commentBody: noteBody,
+          },
+          timestamp: attrs.created_at ?? new Date().toISOString(),
+        });
+      }
+    }
+
+    // Return all events (mention + comment notifications)
+    if (events.length === 0) return null;
+    if (events.length === 1) return events[0];
+    return events;
+  }
+
+  // Deployment events
+  if (objectKind === "deployment") {
+    const status = body.status as string | undefined;
+    const deployUser = body.user?.username as string | undefined;
+    if (deployUser && (status === "success" || status === "failed")) {
+      return {
+        id: nanoid(),
+        source: "gitlab",
+        eventType: status === "success" ? "deploy_success" : "deploy_failed",
+        actor: { username: deployUser },
+        targets: [deployUser],
+        repo,
+        payload: {
+          title: `${body.environment ?? "unknown"} deployment`,
+          url: body.deployable_url ?? `${repo.url}/-/deployments`,
+          environment: body.environment,
+        },
+        timestamp: body.status_changed_at ?? new Date().toISOString(),
+      };
+    }
   }
 
   // Pipeline failed

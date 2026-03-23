@@ -24,7 +24,7 @@ export function buildReviewRequestCard(event: GitEvent): Record<string, any> {
   return {
     config: { wide_screen_mode: true },
     header: {
-      title: { tag: "plain_text", content: "🔍 新的审核请求" },
+      title: { tag: "plain_text", content: "你有新的代码审核请求" },
       template: "orange",
     },
     elements: [

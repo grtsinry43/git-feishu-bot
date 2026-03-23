@@ -18,7 +18,7 @@ export function buildPipelineFailCard(event: GitEvent): Record<string, any> {
   return {
     config: { wide_screen_mode: true },
     header: {
-      title: { tag: "plain_text", content: "❌ CI/CD 失败" },
+      title: { tag: "plain_text", content: "CI Pipeline 运行失败" },
       template: "red",
     },
     elements: [

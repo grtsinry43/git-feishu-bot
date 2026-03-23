@@ -43,8 +43,10 @@ gitlab.post("/", async (c) => {
   // Fire and forget - handles both System Hook repo events and Project Hook events
   (async () => {
     try {
-      const event = normalizeGitLabEvent(objectKind, body);
-      if (event) {
+      const result = normalizeGitLabEvent(objectKind, body);
+      if (!result) return;
+      const events = Array.isArray(result) ? result : [result];
+      for (const event of events) {
         await routeEvent(event);
       }
     } catch (err) {

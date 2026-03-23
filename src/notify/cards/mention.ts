@@ -21,7 +21,7 @@ export function buildMentionCard(event: GitEvent): Record<string, any> {
   return {
     config: { wide_screen_mode: true },
     header: {
-      title: { tag: "plain_text", content: "💬 有人提到了你" },
+      title: { tag: "plain_text", content: "有人在评论中提到了你" },
       template: "green",
     },
     elements: [

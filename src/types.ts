@@ -3,11 +3,16 @@ export type GitSource = "github" | "gitlab";
 export type EventType =
   | "review_requested"
   | "issue_assigned"
+  | "issue_closed"
   | "mention"
+  | "mr_opened"
   | "mr_merged"
   | "mr_closed"
+  | "mr_approved"
   | "mr_commented"
-  | "pipeline_failed";
+  | "pipeline_failed"
+  | "deploy_success"
+  | "deploy_failed";
 
 export interface GitEvent {
   id: string;
@@ -36,6 +41,8 @@ export interface GitEvent {
     pipelineId?: number;
     failedStage?: string;
     pipelineUrl?: string;
+    environment?: string;
+    approver?: string;
   };
   timestamp: string;
 }
