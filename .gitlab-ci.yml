@@ -4,7 +4,7 @@ stages:
 
 variables:
   # 服务器上项目的绝对路径
-  DEPLOY_PATH: /opt/git-feishu-bot
+  DEPLOY_PATH: ~/git-feishu-bot
 
 # ─── 类型检查 ────────────────────────────────────────────────────────
 typecheck:
@@ -36,7 +36,7 @@ deploy:
       ssh ${SSH_USER}@${SSH_HOST} -p ${SSH_PORT:-22} << 'DEPLOY_SCRIPT'
         set -e
 
-        cd ${DEPLOY_PATH:-/opt/git-feishu-bot}
+        cd ${DEPLOY_PATH:-~/git-feishu-bot}
 
         echo "==> Pulling latest code..."
         git fetch --all --tags
