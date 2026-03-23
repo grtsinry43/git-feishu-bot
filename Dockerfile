@@ -21,6 +21,6 @@ RUN mkdir -p /app/data
 ENV NODE_ENV=production
 ENV DATABASE_PATH=/app/data/bot.db
 
-EXPOSE 3000
+EXPOSE 3003
 
 CMD ["pnpm", "start"]

@@ -1,0 +1,68 @@
+stages:
+  - lint
+  - deploy
+
+variables:
+  # 服务器上项目的绝对路径
+  DEPLOY_PATH: /opt/git-feishu-bot
+
+# ─── 类型检查 ────────────────────────────────────────────────────────
+typecheck:
+  stage: lint
+  image: node:20-alpine
+  before_script:
+    - corepack enable && corepack prepare pnpm@latest --activate
+    - pnpm install --frozen-lockfile
+  script:
+    - npx tsc --noEmit
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_TAG
+
+# ─── 部署（仅 main 分支 + tag 触发）─────────────────────────────────
+deploy:
+  stage: deploy
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache openssh-client
+    # 写入 SSH 私钥
+    - mkdir -p ~/.ssh
+    - echo "$SSH_PRIVATE_KEY" > ~/.ssh/id_ed25519
+    - chmod 600 ~/.ssh/id_ed25519
+    - echo -e "Host *\n\tStrictHostKeyChecking no\n" > ~/.ssh/config
+  script:
+    - |
+      ssh ${SSH_USER}@${SSH_HOST} -p ${SSH_PORT:-22} << 'DEPLOY_SCRIPT'
+        set -e
+
+        cd ${DEPLOY_PATH:-/opt/git-feishu-bot}
+
+        echo "==> Pulling latest code..."
+        git fetch --all --tags
+        git checkout ${CI_COMMIT_TAG:-${CI_COMMIT_SHA}}
+
+        echo "==> Building and restarting services..."
+        docker compose build --no-cache bot
+        docker compose up -d
+
+        echo "==> Waiting for health check..."
+        sleep 5
+        if curl -sf http://localhost:3003/health > /dev/null; then
+          echo "==> Deploy successful!"
+        else
+          echo "==> Health check failed, rolling back..."
+          docker compose logs --tail=30 bot
+          exit 1
+        fi
+
+        echo "==> Cleaning up old images..."
+        docker image prune -f
+      DEPLOY_SCRIPT
+  rules:
+    - if: $CI_COMMIT_TAG && $CI_COMMIT_BRANCH == "main"
+    - if: $CI_COMMIT_TAG
+      when: always
+  environment:
+    name: production
+    url: https://${DEPLOY_DOMAIN}

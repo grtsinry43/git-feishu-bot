@@ -33,5 +33,5 @@ export const config = {
   },
   feishuGroupChatId: env("FEISHU_GROUP_CHAT_ID", ""),
   timezone: env("TIMEZONE", "Asia/Shanghai"),
-  port: parseInt(env("PORT", "3000"), 10),
+  port: parseInt(env("PORT", "3003"), 10),
 } as const;
