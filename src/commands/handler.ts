@@ -7,7 +7,7 @@ import { handleMy } from "./my.js";
 import { handleMr } from "./mr.js";
 import { handleMute } from "./mute.js";
 import { handleAdmin } from "./admin.js";
-import { sendText } from "../notify/client.js";
+import { sendText, sendGroupText } from "../notify/client.js";
 import { decryptFeishuEvent } from "./decrypt.js";
 
 const feishu = new Hono();
@@ -85,11 +85,13 @@ feishu.post("/", async (c) => {
       }
 
       if (textContent === "/whoami") {
-        const info = [`你的 Open ID：\`${senderId}\``];
+        const info = [`你的 Open ID：${senderId}`];
         if (chatType === "group" && chatId) {
-          info.push(`当前群 Chat ID：\`${chatId}\``);
+          info.push(`当前群 Chat ID：${chatId}`);
+          await sendGroupText(chatId, info.join("\n"));
+        } else {
+          await sendText(senderId, info.join("\n"));
         }
-        await sendText(senderId, info.join("\n"));
         return;
       }
 
