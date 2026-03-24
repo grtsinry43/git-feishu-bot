@@ -44,7 +44,7 @@ gitlab.post("/", async (c) => {
   }
 
   console.log(
-    `[GitLab] 收到 webhook：object_kind=${objectKind} event_name=${eventName ?? "-"} project=${body.project?.path_with_namespace ?? "-"} action=${body.object_attributes?.action ?? body.status ?? "-"}`
+    `[GitLab] 收到 webhook：object_kind=${objectKind} event_name=${eventName ?? "-"} project=${body.project?.path_with_namespace ?? "-"} action=${body.object_attributes?.action ?? body.object_attributes?.status ?? body.status ?? "-"}`
   );
 
   // Fire and forget - handles both System Hook repo events and Project Hook events

@@ -1,6 +1,6 @@
 import type { GitEvent } from "../../types.js";
 import { buildReviewRequestCard } from "./review-request.js";
-import { buildIssueAssignCard, buildIssueClosedCard } from "./issue-assign.js";
+import { buildIssueOpenedCard, buildIssueAssignCard, buildIssueClosedCard, buildMrAssignCard } from "./issue-assign.js";
 import { buildMentionCard } from "./mention.js";
 import { buildMrOpenedCard, buildMrMergedCard, buildMrClosedCard, buildMrApprovedCard, buildMrCommentedCard } from "./mr-update.js";
 import { buildPipelineFailCard } from "./pipeline-fail.js";
@@ -10,12 +10,16 @@ export function buildCard(event: GitEvent): Record<string, any> {
   switch (event.eventType) {
     case "review_requested":
       return buildReviewRequestCard(event);
+    case "issue_opened":
+      return buildIssueOpenedCard(event);
     case "issue_assigned":
       return buildIssueAssignCard(event);
     case "issue_closed":
       return buildIssueClosedCard(event);
     case "mention":
       return buildMentionCard(event);
+    case "mr_assigned":
+      return buildMrAssignCard(event);
     case "mr_opened":
       return buildMrOpenedCard(event);
     case "mr_merged":

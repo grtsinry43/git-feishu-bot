@@ -25,6 +25,29 @@ function extractMentions(text: string): string[] {
   return [...usernames];
 }
 
+function inferGitLabDeployStage(body: Record<string, any>): { environment?: string; url?: string } | null {
+  const builds = Array.isArray(body.builds) ? body.builds : [];
+  const deployBuild = builds.find((build: any) => {
+    const stage = String(build.stage ?? "").toLowerCase();
+    const name = String(build.name ?? "").toLowerCase();
+    return stage.includes("deploy") || name.includes("deploy");
+  });
+
+  if (!deployBuild) return null;
+
+  const environment =
+    deployBuild.environment?.name ??
+    deployBuild.environment ??
+    body.environment ??
+    body.object_attributes?.ref;
+  const url =
+    deployBuild.web_url ??
+    builds.find((build: any) => build.status === "success" && build.web_url)?.web_url ??
+    undefined;
+
+  return { environment, url };
+}
+
 // ─── GitHub ──────────────────────────────────────────────────────────
 
 export function normalizeGitHubEvent(
@@ -85,6 +108,34 @@ export function normalizeGitHubEvent(
     }
   }
 
+  // PR assigned
+  if (
+    eventName === "pull_request" &&
+    body.action === "assigned" &&
+    body.assignee
+  ) {
+    const pr = body.pull_request;
+    const assignee = body.assignee.login as string | undefined;
+    if (assignee && assignee !== actor.username) {
+      return finish("pull_request.assigned", {
+        id: nanoid(),
+        source: "github",
+        eventType: "mr_assigned",
+        actor,
+        targets: [assignee],
+        repo,
+        payload: {
+          title: pr.title,
+          url: pr.html_url,
+          number: pr.number,
+          sourceBranch: pr.head?.ref,
+          targetBranch: pr.base?.ref,
+        },
+        timestamp: pr.updated_at ?? new Date().toISOString(),
+      });
+    }
+  }
+
   // PR review requested
   if (
     eventName === "pull_request" &&
@@ -135,6 +186,38 @@ export function normalizeGitHubEvent(
       },
       timestamp: issue.updated_at ?? new Date().toISOString(),
     });
+  }
+
+  // Issue opened / reopened — notify assignees
+  if (
+    eventName === "issues" &&
+    (body.action === "opened" || body.action === "reopened")
+  ) {
+    const issue = body.issue;
+    const targets: string[] = (issue.assignees ?? [])
+      .map((a: any) => a.login as string)
+      .filter((login: string) => login && login !== actor.username);
+
+    if (targets.length > 0) {
+      return finish(`issues.${body.action}`, {
+        id: nanoid(),
+        source: "github",
+        eventType: "issue_opened",
+        actor,
+        targets: Array.from(new Set(targets)),
+        repo,
+        payload: {
+          title: issue.title,
+          url: issue.html_url,
+          number: issue.number,
+          labels: issue.labels?.map((l: any) => l.name) ?? [],
+        },
+        timestamp:
+          issue.updated_at ??
+          issue.created_at ??
+          new Date().toISOString(),
+      });
+    }
   }
 
   // PR review submitted → approved
@@ -503,7 +586,7 @@ export function normalizeGitLabEvent(
         return finish("merge_request.assignees_added", {
           id: nanoid(),
           source: "gitlab",
-          eventType: "issue_assigned",
+          eventType: "mr_assigned",
           actor,
           targets: newAssignees,
           repo,
@@ -511,7 +594,8 @@ export function normalizeGitLabEvent(
             title: attrs.title,
             url: attrs.url,
             number: attrs.iid,
-            labels: body.labels?.map((l: any) => l.title) ?? [],
+            sourceBranch: attrs.source_branch,
+            targetBranch: attrs.target_branch,
           },
           timestamp: attrs.updated_at ?? new Date().toISOString(),
         });
@@ -675,6 +759,33 @@ export function normalizeGitLabEvent(
     const attrs = body.object_attributes;
     const action = attrs?.action as string | undefined;
 
+    if (action === "open" || action === "reopen") {
+      const targets: string[] = (body.assignees ?? [])
+        .map((a: any) => a.username as string)
+        .filter((username: string) => username && username !== actor.username);
+
+      if (targets.length > 0) {
+        return finish(`issue.${action}`, {
+          id: nanoid(),
+          source: "gitlab",
+          eventType: "issue_opened",
+          actor,
+          targets: Array.from(new Set(targets)),
+          repo,
+          payload: {
+            title: attrs.title,
+            url: attrs.url,
+            number: attrs.iid,
+            labels: body.labels?.map((l: any) => l.title) ?? [],
+          },
+          timestamp:
+            attrs.updated_at ??
+            attrs.created_at ??
+            new Date().toISOString(),
+        });
+      }
+    }
+
     // Issue assigned
     if (action === "update" && body.changes?.assignees) {
       const previousIds = new Set(
@@ -735,30 +846,6 @@ export function normalizeGitLabEvent(
       }
     }
 
-    // Issue reopened — notify assignees
-    if (action === "reopen") {
-      const targets: string[] = [];
-      for (const a of body.assignees ?? []) {
-        if (a.username !== actor.username) targets.push(a.username);
-      }
-      if (targets.length > 0) {
-        return finish("issue.reopen", {
-          id: nanoid(),
-          source: "gitlab",
-          eventType: "issue_assigned",
-          actor,
-          targets,
-          repo,
-          payload: {
-            title: attrs.title,
-            url: attrs.url,
-            number: attrs.iid,
-            labels: body.labels?.map((l: any) => l.title) ?? [],
-          },
-          timestamp: attrs.updated_at ?? new Date().toISOString(),
-        });
-      }
-    }
   }
 
   // Note (comment) — only handle new comments, not edits
@@ -918,14 +1005,56 @@ export function normalizeGitLabEvent(
   // Pipeline failed
   if (objectKind === "pipeline") {
     const attrs = body.object_attributes;
-    if (attrs?.status === "failed") {
-      const triggerUser = body.user?.username as string | undefined;
-      if (!triggerUser) return finish("pipeline.no_trigger_user", null);
+    const status = attrs?.status as string | undefined;
+    const triggerUser = body.user?.username as string | undefined;
+    if (!triggerUser) return finish("pipeline.no_trigger_user", null);
 
-      // Find the failed stage name
+    const pipelineUrl = `${repo.url}/-/pipelines/${attrs.id}`;
+    const deployInfo = inferGitLabDeployStage(body);
+
+    if (status === "success" && deployInfo) {
+      return finish("pipeline.deploy_success", {
+        id: nanoid(),
+        source: "gitlab",
+        eventType: "deploy_success",
+        actor: { username: triggerUser },
+        targets: [triggerUser],
+        repo,
+        payload: {
+          title: `${deployInfo.environment ?? attrs.ref ?? "unknown"} deployment`,
+          url: deployInfo.url ?? pipelineUrl,
+          environment: deployInfo.environment,
+          pipelineId: attrs.id,
+          pipelineUrl,
+        },
+        timestamp: attrs.finished_at ?? attrs.updated_at ?? attrs.created_at ?? new Date().toISOString(),
+      });
+    }
+
+    if (status === "failed") {
       const failedBuild = (body.builds ?? []).find(
         (b: any) => b.status === "failed"
       );
+
+      if (deployInfo && failedBuild) {
+        return finish("pipeline.deploy_failed", {
+          id: nanoid(),
+          source: "gitlab",
+          eventType: "deploy_failed",
+          actor: { username: triggerUser },
+          targets: [triggerUser],
+          repo,
+          payload: {
+            title: `${deployInfo.environment ?? attrs.ref ?? "unknown"} deployment`,
+            url: failedBuild.web_url ?? pipelineUrl,
+            environment: deployInfo.environment,
+            pipelineId: attrs.id,
+            failedStage: failedBuild.stage,
+            pipelineUrl,
+          },
+          timestamp: attrs.finished_at ?? attrs.updated_at ?? attrs.created_at ?? new Date().toISOString(),
+        });
+      }
 
       return finish("pipeline.failed", {
         id: nanoid(),
@@ -936,12 +1065,12 @@ export function normalizeGitLabEvent(
         repo,
         payload: {
           title: `Pipeline #${attrs.id}`,
-          url: `${repo.url}/-/pipelines/${attrs.id}`,
+          url: pipelineUrl,
           pipelineId: attrs.id,
           failedStage: failedBuild?.stage,
-          pipelineUrl: `${repo.url}/-/pipelines/${attrs.id}`,
+          pipelineUrl,
         },
-        timestamp: attrs.created_at ?? new Date().toISOString(),
+        timestamp: attrs.finished_at ?? attrs.updated_at ?? attrs.created_at ?? new Date().toISOString(),
       });
     }
   }

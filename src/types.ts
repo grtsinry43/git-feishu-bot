@@ -2,9 +2,11 @@ export type GitSource = "github" | "gitlab";
 
 export type EventType =
   | "review_requested"
+  | "issue_opened"
   | "issue_assigned"
   | "issue_closed"
   | "mention"
+  | "mr_assigned"
   | "mr_opened"
   | "mr_merged"
   | "mr_closed"

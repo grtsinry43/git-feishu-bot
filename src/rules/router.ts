@@ -8,9 +8,11 @@ import { checkSilence } from "./silence.js";
 
 const IMMEDIATE_EVENTS: Set<EventType> = new Set([
   "review_requested",
+  "issue_opened",
   "issue_assigned",
   "issue_closed",
   "mention",
+  "mr_assigned",
   "mr_opened",
   "mr_approved",
   "pipeline_failed",

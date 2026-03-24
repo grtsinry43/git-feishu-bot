@@ -1,9 +1,11 @@
 import { config } from "../config.js";
 
 const HOOK_EVENTS = {
+  deployment_events: true,
   issues_events: true,
   note_events: true,
   merge_requests_events: false, // Handled by System Hook
+  pipeline_events: true,
   push_events: false,
 };
 
@@ -22,9 +24,18 @@ export async function registerWebhookForProject(projectId: number): Promise<void
   const existing = await gitlabApi<Array<{ url: string; id: number }>>(
     `projects/${projectId}/hooks`
   );
-  const alreadyExists = existing.some((h) => h.url === webhookUrl);
-  if (alreadyExists) {
-    console.log(`[gitlab-setup] Webhook already registered for project ${projectId}`);
+  const existingHook = existing.find((h) => h.url === webhookUrl);
+  if (existingHook) {
+    await gitlabApi(`projects/${projectId}/hooks/${existingHook.id}`, {
+      method: "PUT",
+      body: {
+        url: webhookUrl,
+        token: config.gitlab.webhookSecret,
+        ...HOOK_EVENTS,
+        enable_ssl_verification: true,
+      },
+    });
+    console.log(`[gitlab-setup] Webhook already exists, updated triggers for project ${projectId}`);
     return;
   }
 
