@@ -3,6 +3,19 @@ import type { GitEvent, EventType } from "../types.js";
 
 const MENTION_REGEX = /@([\w][\w-]*)/g;
 
+function logNormalized(source: "github" | "gitlab", reason: string, event: GitEvent | GitEvent[] | null) {
+  if (!event) {
+    console.log(`[标准化:${source}] ${reason} -> 未生成可路由事件`);
+    return;
+  }
+
+  const events = Array.isArray(event) ? event : [event];
+  const summary = events
+    .map((e) => `${e.eventType} targets=[${e.targets.join(",") || "-"}] repo=${e.repo.name} id=${e.id}`)
+    .join(" | ");
+  console.log(`[标准化:${source}] ${reason} -> ${summary}`);
+}
+
 function extractMentions(text: string): string[] {
   const matches = text.matchAll(MENTION_REGEX);
   const usernames = new Set<string>();
@@ -32,6 +45,11 @@ export function normalizeGitHubEvent(
       }
     : { username: "unknown" };
 
+  const finish = (reason: string, event: GitEvent | null): GitEvent | null => {
+    logNormalized("github", `${eventName}:${reason}`, event);
+    return event;
+  };
+
   // PR opened — notify assignees and requested reviewers
   if (
     eventName === "pull_request" &&
@@ -48,7 +66,7 @@ export function normalizeGitHubEvent(
       }
     }
     if (targets.length > 0) {
-      return {
+      return finish("pull_request.opened", {
         id: nanoid(),
         source: "github",
         eventType: "mr_opened",
@@ -63,7 +81,7 @@ export function normalizeGitHubEvent(
           targetBranch: pr.base?.ref,
         },
         timestamp: pr.created_at ?? new Date().toISOString(),
-      };
+      });
     }
   }
 
@@ -74,7 +92,7 @@ export function normalizeGitHubEvent(
     body.requested_reviewer
   ) {
     const pr = body.pull_request;
-    return {
+    return finish("pull_request.review_requested", {
       id: nanoid(),
       source: "github",
       eventType: "review_requested",
@@ -92,7 +110,7 @@ export function normalizeGitHubEvent(
         changedFiles: pr.changed_files,
       },
       timestamp: pr.updated_at ?? new Date().toISOString(),
-    };
+    });
   }
 
   // Issue assigned
@@ -102,7 +120,7 @@ export function normalizeGitHubEvent(
     body.assignee
   ) {
     const issue = body.issue;
-    return {
+    return finish("issues.assigned", {
       id: nanoid(),
       source: "github",
       eventType: "issue_assigned",
@@ -116,7 +134,7 @@ export function normalizeGitHubEvent(
         labels: issue.labels?.map((l: any) => l.name) ?? [],
       },
       timestamp: issue.updated_at ?? new Date().toISOString(),
-    };
+    });
   }
 
   // PR review submitted → approved
@@ -128,7 +146,7 @@ export function normalizeGitHubEvent(
     const pr = body.pull_request;
     const prAuthor = pr.user?.login as string | undefined;
     if (prAuthor && prAuthor !== actor.username) {
-      return {
+      return finish("pull_request_review.approved", {
         id: nanoid(),
         source: "github",
         eventType: "mr_approved",
@@ -144,7 +162,7 @@ export function normalizeGitHubEvent(
           approver: actor.username,
         },
         timestamp: body.review.submitted_at ?? new Date().toISOString(),
-      };
+      });
     }
   }
 
@@ -164,7 +182,7 @@ export function normalizeGitHubEvent(
       targets.push(issueAuthor);
     }
     if (targets.length > 0) {
-      return {
+      return finish("issues.closed", {
         id: nanoid(),
         source: "github",
         eventType: "issue_closed",
@@ -178,7 +196,7 @@ export function normalizeGitHubEvent(
           labels: issue.labels?.map((l: any) => l.name) ?? [],
         },
         timestamp: issue.closed_at ?? new Date().toISOString(),
-      };
+      });
     }
   }
 
@@ -192,7 +210,7 @@ export function normalizeGitHubEvent(
       const mentionTargets = mentions.filter((u) => u !== actor.username);
 
       if (mentionTargets.length > 0) {
-        return {
+        return finish("issue_comment.mention", {
           id: nanoid(),
           source: "github",
           eventType: "mention",
@@ -206,13 +224,13 @@ export function normalizeGitHubEvent(
             commentBody: comment.body,
           },
           timestamp: comment.created_at ?? new Date().toISOString(),
-        };
+        });
       }
 
       // No mentions — notify issue author
       const issueAuthor = issue.user?.login as string | undefined;
       if (issueAuthor && issueAuthor !== actor.username) {
-        return {
+        return finish("issue_comment.author_notify", {
           id: nanoid(),
           source: "github",
           eventType: "mr_commented",
@@ -226,10 +244,10 @@ export function normalizeGitHubEvent(
             commentBody: comment.body,
           },
           timestamp: comment.created_at ?? new Date().toISOString(),
-        };
+        });
       }
 
-      return null;
+      return finish("issue_comment.no_targets", null);
     }
     // PR comments fall through to the mr_commented / mention handler below
   }
@@ -245,7 +263,7 @@ export function normalizeGitHubEvent(
     const targets = mentions.filter((u) => u !== actor.username);
     if (targets.length > 0) {
       const pr = body.pull_request;
-      return {
+      return finish("pull_request_review_comment.mention", {
         id: nanoid(),
         source: "github",
         eventType: "mention",
@@ -259,7 +277,7 @@ export function normalizeGitHubEvent(
           commentBody: comment.body,
         },
         timestamp: comment.created_at ?? new Date().toISOString(),
-      };
+      });
     }
     // No mentions → fall through to mr_commented below
   }
@@ -274,7 +292,7 @@ export function normalizeGitHubEvent(
     const creatorUsername = pr.user?.login as string | undefined;
     if (!creatorUsername || creatorUsername === actor.username) return null;
 
-    return {
+    return finish("pull_request.closed_merged", {
       id: nanoid(),
       source: "github",
       eventType: "mr_merged",
@@ -289,7 +307,7 @@ export function normalizeGitHubEvent(
         targetBranch: pr.base?.ref,
       },
       timestamp: pr.merged_at ?? new Date().toISOString(),
-    };
+    });
   }
 
   // PR closed (not merged)
@@ -302,7 +320,7 @@ export function normalizeGitHubEvent(
     const creatorUsername = pr.user?.login as string | undefined;
     if (!creatorUsername || creatorUsername === actor.username) return null;
 
-    return {
+    return finish("pull_request.closed_unmerged", {
       id: nanoid(),
       source: "github",
       eventType: "mr_closed",
@@ -317,7 +335,7 @@ export function normalizeGitHubEvent(
         targetBranch: pr.base?.ref,
       },
       timestamp: pr.closed_at ?? new Date().toISOString(),
-    };
+    });
   }
 
   // PR / issue comment → mr_commented (notify MR author)
@@ -328,15 +346,17 @@ export function normalizeGitHubEvent(
   ) {
     // Only for PRs: issue_comment on a PR has pull_request key
     const pr = body.pull_request ?? body.issue?.pull_request;
-    if (!pr) return null;
+    if (!pr) return finish("comment.non_pr", null);
 
     const prAuthor =
       (body.pull_request?.user?.login as string | undefined) ??
       (body.issue?.user?.login as string | undefined);
-    if (!prAuthor || prAuthor === actor.username) return null;
+    if (!prAuthor || prAuthor === actor.username) {
+      return finish("comment.no_author_target", null);
+    }
 
     const comment = body.comment;
-    return {
+    return finish("comment.pr_author_notify", {
       id: nanoid(),
       source: "github",
       eventType: "mr_commented",
@@ -350,7 +370,7 @@ export function normalizeGitHubEvent(
         commentBody: comment.body,
       },
       timestamp: comment.created_at ?? new Date().toISOString(),
-    };
+    });
   }
 
   // Deployment status
@@ -359,7 +379,7 @@ export function normalizeGitHubEvent(
     const deployUser = body.deployment?.creator?.login as string | undefined;
     if (deployUser && (state === "success" || state === "failure")) {
       const env = body.deployment?.environment as string | undefined;
-      return {
+      return finish("deployment_status", {
         id: nanoid(),
         source: "github",
         eventType: state === "success" ? "deploy_success" : "deploy_failed",
@@ -372,7 +392,7 @@ export function normalizeGitHubEvent(
           environment: env,
         },
         timestamp: body.deployment_status?.created_at ?? new Date().toISOString(),
-      };
+      });
     }
   }
 
@@ -384,9 +404,9 @@ export function normalizeGitHubEvent(
   ) {
     const run = body.workflow_run;
     const triggerActor = run.triggering_actor?.login ?? run.head_commit?.author?.username;
-    if (!triggerActor) return null;
+    if (!triggerActor) return finish("workflow_run.no_trigger_actor", null);
 
-    return {
+    return finish("workflow_run.failed", {
       id: nanoid(),
       source: "github",
       eventType: "pipeline_failed",
@@ -400,10 +420,10 @@ export function normalizeGitHubEvent(
         pipelineUrl: run.html_url,
       },
       timestamp: run.updated_at ?? new Date().toISOString(),
-    };
+    });
   }
 
-  return null;
+  return finish("unhandled", null);
 }
 
 // ─── GitLab ──────────────────────────────────────────────────────────
@@ -428,6 +448,14 @@ export function normalizeGitLabEvent(
       }
     : { username: "unknown" };
 
+  const finish = (
+    reason: string,
+    event: GitEvent | GitEvent[] | null
+  ): GitEvent | GitEvent[] | null => {
+    logNormalized("gitlab", `${objectKind}:${reason}`, event);
+    return event;
+  };
+
   // MR events
   if (objectKind === "merge_request") {
     const attrs = body.object_attributes;
@@ -443,7 +471,7 @@ export function normalizeGitLabEvent(
         .map((r: any) => r.username as string);
 
       if (newReviewers.length > 0) {
-        return {
+        return finish("merge_request.reviewers_added", {
           id: nanoid(),
           source: "gitlab",
           eventType: "review_requested",
@@ -458,7 +486,7 @@ export function normalizeGitLabEvent(
             targetBranch: attrs.target_branch,
           },
           timestamp: attrs.updated_at ?? new Date().toISOString(),
-        };
+        });
       }
     }
 
@@ -472,7 +500,7 @@ export function normalizeGitLabEvent(
         .map((a: any) => a.username as string);
 
       if (newAssignees.length > 0) {
-        return {
+        return finish("merge_request.assignees_added", {
           id: nanoid(),
           source: "gitlab",
           eventType: "issue_assigned",
@@ -486,7 +514,7 @@ export function normalizeGitLabEvent(
             labels: body.labels?.map((l: any) => l.title) ?? [],
           },
           timestamp: attrs.updated_at ?? new Date().toISOString(),
-        };
+        });
       }
     }
 
@@ -502,7 +530,7 @@ export function normalizeGitLabEvent(
         }
       }
       if (targets.length > 0) {
-        return {
+        return finish("merge_request.open", {
           id: nanoid(),
           source: "gitlab",
           eventType: "mr_opened",
@@ -517,7 +545,7 @@ export function normalizeGitLabEvent(
             targetBranch: attrs.target_branch,
           },
           timestamp: attrs.created_at ?? new Date().toISOString(),
-        };
+        });
       }
     }
 
@@ -527,7 +555,7 @@ export function normalizeGitLabEvent(
         ?? (body.assignees?.[0]?.username as string | undefined);
       // For approval events, the actor IS the approver
       if (mrAuthor && mrAuthor !== actor.username) {
-        return {
+        return finish("merge_request.approved", {
           id: nanoid(),
           source: "gitlab",
           eventType: "mr_approved",
@@ -543,7 +571,7 @@ export function normalizeGitLabEvent(
             approver: actor.username,
           },
           timestamp: attrs.updated_at ?? new Date().toISOString(),
-        };
+        });
       }
     }
 
@@ -554,7 +582,7 @@ export function normalizeGitLabEvent(
         if (a.username !== actor.username) targets.push(a.username);
       }
       if (targets.length > 0) {
-        return {
+        return finish("merge_request.reopen", {
           id: nanoid(),
           source: "gitlab",
           eventType: "mr_opened",
@@ -569,7 +597,7 @@ export function normalizeGitLabEvent(
             targetBranch: attrs.target_branch,
           },
           timestamp: attrs.updated_at ?? new Date().toISOString(),
-        };
+        });
       }
     }
 
@@ -589,7 +617,7 @@ export function normalizeGitLabEvent(
         }
       }
       if (targets.length > 0) {
-        return {
+        return finish("merge_request.merge", {
           id: nanoid(),
           source: "gitlab",
           eventType: "mr_merged",
@@ -604,7 +632,7 @@ export function normalizeGitLabEvent(
             targetBranch: attrs.target_branch,
           },
           timestamp: attrs.updated_at ?? new Date().toISOString(),
-        };
+        });
       }
     }
 
@@ -622,7 +650,7 @@ export function normalizeGitLabEvent(
         }
       }
       if (targets.length > 0) {
-        return {
+        return finish("merge_request.close", {
           id: nanoid(),
           source: "gitlab",
           eventType: "mr_closed",
@@ -637,7 +665,7 @@ export function normalizeGitLabEvent(
             targetBranch: attrs.target_branch,
           },
           timestamp: attrs.updated_at ?? new Date().toISOString(),
-        };
+        });
       }
     }
   }
@@ -657,7 +685,7 @@ export function normalizeGitLabEvent(
         .map((a: any) => a.username as string);
 
       if (newAssignees.length > 0) {
-        return {
+        return finish("issue.assignees_added", {
           id: nanoid(),
           source: "gitlab",
           eventType: "issue_assigned",
@@ -671,7 +699,7 @@ export function normalizeGitLabEvent(
             labels: body.labels?.map((l: any) => l.title) ?? [],
           },
           timestamp: attrs.updated_at ?? new Date().toISOString(),
-        };
+        });
       }
     }
 
@@ -689,7 +717,7 @@ export function normalizeGitLabEvent(
         targets.push(issueAuthor);
       }
       if (targets.length > 0) {
-        return {
+        return finish("issue.close", {
           id: nanoid(),
           source: "gitlab",
           eventType: "issue_closed",
@@ -703,7 +731,7 @@ export function normalizeGitLabEvent(
             labels: body.labels?.map((l: any) => l.title) ?? [],
           },
           timestamp: attrs.updated_at ?? new Date().toISOString(),
-        };
+        });
       }
     }
 
@@ -714,7 +742,7 @@ export function normalizeGitLabEvent(
         if (a.username !== actor.username) targets.push(a.username);
       }
       if (targets.length > 0) {
-        return {
+        return finish("issue.reopen", {
           id: nanoid(),
           source: "gitlab",
           eventType: "issue_assigned",
@@ -728,7 +756,7 @@ export function normalizeGitLabEvent(
             labels: body.labels?.map((l: any) => l.title) ?? [],
           },
           timestamp: attrs.updated_at ?? new Date().toISOString(),
-        };
+        });
       }
     }
   }
@@ -737,10 +765,12 @@ export function normalizeGitLabEvent(
   if (objectKind === "note") {
     const attrs = body.object_attributes;
     const noteAction = attrs?.action as string | undefined;
-    if (noteAction && noteAction !== "create") return null;
+    if (noteAction && noteAction !== "create") {
+      return finish(`note.skip_action_${noteAction}`, null);
+    }
 
     const noteBody = attrs?.note as string | undefined;
-    if (!noteBody) return null;
+    if (!noteBody) return finish("note.empty", null);
 
     const noteable = attrs.noteable_type as string;
     const events: GitEvent[] = [];
@@ -858,9 +888,9 @@ export function normalizeGitLabEvent(
     }
 
     // Return all events (mention + comment notifications)
-    if (events.length === 0) return null;
-    if (events.length === 1) return events[0];
-    return events;
+    if (events.length === 0) return finish(`note.${noteable}.no_targets`, null);
+    if (events.length === 1) return finish(`note.${noteable}.single`, events[0]);
+    return finish(`note.${noteable}.multiple`, events);
   }
 
   // Deployment events
@@ -868,7 +898,7 @@ export function normalizeGitLabEvent(
     const status = body.status as string | undefined;
     const deployUser = body.user?.username as string | undefined;
     if (deployUser && (status === "success" || status === "failed")) {
-      return {
+      return finish("deployment", {
         id: nanoid(),
         source: "gitlab",
         eventType: status === "success" ? "deploy_success" : "deploy_failed",
@@ -881,7 +911,7 @@ export function normalizeGitLabEvent(
           environment: body.environment,
         },
         timestamp: body.status_changed_at ?? new Date().toISOString(),
-      };
+      });
     }
   }
 
@@ -890,14 +920,14 @@ export function normalizeGitLabEvent(
     const attrs = body.object_attributes;
     if (attrs?.status === "failed") {
       const triggerUser = body.user?.username as string | undefined;
-      if (!triggerUser) return null;
+      if (!triggerUser) return finish("pipeline.no_trigger_user", null);
 
       // Find the failed stage name
       const failedBuild = (body.builds ?? []).find(
         (b: any) => b.status === "failed"
       );
 
-      return {
+      return finish("pipeline.failed", {
         id: nanoid(),
         source: "gitlab",
         eventType: "pipeline_failed",
@@ -912,9 +942,9 @@ export function normalizeGitLabEvent(
           pipelineUrl: `${repo.url}/-/pipelines/${attrs.id}`,
         },
         timestamp: attrs.created_at ?? new Date().toISOString(),
-      };
+      });
     }
   }
 
-  return null;
+  return finish("unhandled", null);
 }

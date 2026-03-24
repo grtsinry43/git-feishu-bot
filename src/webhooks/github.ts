@@ -24,26 +24,34 @@ github.post("/", async (c) => {
   const signature = c.req.header("X-Hub-Signature-256");
 
   if (!verifySignature(rawBody, signature)) {
+    console.warn("[GitHub] 拒绝 webhook：签名无效");
     return c.json({ error: "Invalid signature" }, 401);
   }
 
   const eventName = c.req.header("X-GitHub-Event");
   if (!eventName) {
+    console.warn("[GitHub] 拒绝 webhook：缺少 X-GitHub-Event");
     return c.json({ error: "Missing X-GitHub-Event header" }, 400);
   }
 
   // Respond immediately, process async
   const body = JSON.parse(rawBody);
+  console.log(
+    `[GitHub] 收到 webhook：event=${eventName} action=${body.action ?? body.deployment_status?.state ?? body.workflow_run?.conclusion ?? "-"} repo=${body.repository?.full_name ?? "-"}`
+  );
 
   // Fire and forget
   (async () => {
     try {
       const event = normalizeGitHubEvent(eventName, body);
       if (event) {
+        console.log(`[GitHub] 开始路由标准化事件：type=${event.eventType} id=${event.id}`);
         await routeEvent(event);
+      } else {
+        console.log(`[GitHub] 此次 webhook 未生成可路由事件：event=${eventName}`);
       }
     } catch (err) {
-      console.error("[github] Error processing event:", err);
+      console.error("[GitHub] 处理事件时出错：", err);
     }
   })();
 
