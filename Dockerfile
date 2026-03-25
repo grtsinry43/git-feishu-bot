@@ -1,10 +1,13 @@
-FROM docker.1ms.run/node:20-alpine AS base
+FROM docker.1ms.run/node:lts AS base
 RUN corepack enable && corepack prepare pnpm@latest --activate
 WORKDIR /app
 
 # Install dependencies
 FROM base AS deps
-RUN apk add --no-cache python3 make g++
+RUN sed -i 's|http://deb.debian.org|https://mirrors.ustc.edu.cn|g; s|http://security.debian.org|https://mirrors.ustc.edu.cn/debian-security|g' /etc/apt/sources.list.d/debian.sources \
+  && apt-get update \
+  && apt-get install -y python3 make g++ \
+  && rm -rf /var/lib/apt/lists/*
 COPY package.json pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
 
