@@ -125,7 +125,7 @@ deploy:gitlab-proxy:
 
         pkill -f "tsx src/gitlab/proxy.ts" || true
 
-        nohup sh -lc 'set -a; . ./.env.proxy; set +a; corepack enable && corepack pnpm run start:gitlab-proxy' > proxy.log 2>&1 &
+        nohup env PATH="$PATH" sh -lc 'set -a; . ./.env.proxy; set +a; pnpm run start:gitlab-proxy' > proxy.log 2>&1 &
 
         sleep 5
         if wget -qO- http://127.0.0.1:${PROXY_LISTEN_PORT:-8787}/health > /dev/null; then
