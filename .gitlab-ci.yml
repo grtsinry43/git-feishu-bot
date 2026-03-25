@@ -120,21 +120,19 @@ deploy:gitlab-proxy:
           '${PROXY_GITLAB_INTERNAL_URL}' \
           '${PROXY_LISTEN_PORT:-8787}' > .env.proxy
 
-        docker build -f Dockerfile.proxy -t gitlab-api-proxy:${CI_COMMIT_TAG:-${CI_COMMIT_SHORT_SHA}} .
-        docker rm -f gitlab-api-proxy || true
-        docker run -d \
-          --name gitlab-api-proxy \
-          --restart unless-stopped \
-          --env-file .env.proxy \
-          -p 127.0.0.1:${PROXY_LISTEN_PORT:-8787}:${PROXY_LISTEN_PORT:-8787} \
-          gitlab-api-proxy:${CI_COMMIT_TAG:-${CI_COMMIT_SHORT_SHA}}
+        corepack enable && corepack prepare pnpm@latest --activate
+        pnpm install --frozen-lockfile
+
+        pkill -f "tsx src/gitlab/proxy.ts" || true
+
+        nohup sh -lc 'set -a; . ./.env.proxy; set +a; pnpm run start:gitlab-proxy' > proxy.log 2>&1 &
 
         sleep 5
         if wget -qO- http://127.0.0.1:${PROXY_LISTEN_PORT:-8787}/health > /dev/null; then
           echo "==> GitLab API proxy deploy successful: ${CI_COMMIT_TAG:-${CI_COMMIT_SHORT_SHA}}"
         else
           echo "==> GitLab API proxy health check failed: ${CI_COMMIT_TAG:-${CI_COMMIT_SHORT_SHA}}"
-          docker logs --tail=50 gitlab-api-proxy || true
+          tail -n 50 proxy.log || true
           exit 1
         fi
       DEPLOY_PROXY
