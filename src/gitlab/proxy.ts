@@ -21,17 +21,6 @@ function getInternalGitLabBase(): string {
   return proxyConfig.internalUrl.replace(/\/$/, "");
 }
 
-function rewriteLocationHeader(location: string, incomingUrl: URL): string {
-  try {
-    const parsed = new URL(location);
-    parsed.protocol = incomingUrl.protocol;
-    parsed.host = incomingUrl.host;
-    return parsed.toString();
-  } catch {
-    return location;
-  }
-}
-
 function buildUpstreamHeaders(requestHeaders: Headers): Headers {
   const headers = new Headers();
 
@@ -52,13 +41,12 @@ function buildUpstreamHeaders(requestHeaders: Headers): Headers {
   return headers;
 }
 
-function buildResponseHeaders(upstreamHeaders: Headers, incomingUrl: URL): Headers {
+function buildResponseHeaders(upstreamHeaders: Headers): Headers {
   const headers = new Headers();
 
   const allowedHeaders = [
     "content-type",
     "content-length",
-    "location",
     "cache-control",
     "etag",
   ];
@@ -66,10 +54,7 @@ function buildResponseHeaders(upstreamHeaders: Headers, incomingUrl: URL): Heade
   for (const header of allowedHeaders) {
     const value = upstreamHeaders.get(header);
     if (value) {
-      headers.set(
-        header,
-        header === "location" ? rewriteLocationHeader(value, incomingUrl) : value
-      );
+      headers.set(header, value);
     }
   }
 
@@ -100,22 +85,16 @@ app.all("/api/v4/*", async (c) => {
       body: method === "GET" || method === "HEAD"
         ? undefined
         : await c.req.arrayBuffer(),
-      redirect: "manual",
+      redirect: "follow",
     });
 
-    if (upstream.status >= 300 && upstream.status < 400) {
-      console.warn(
-        `[GitLab Proxy] 上游返回重定向：status=${upstream.status} location=${upstream.headers.get("location") ?? "-"}`
-      );
-    } else {
-      console.log(
-        `[GitLab Proxy] 上游响应：status=${upstream.status} method=${method} upstream=${upstreamUrl}`
-      );
-    }
+    console.log(
+      `[GitLab Proxy] 上游响应：status=${upstream.status} method=${method} upstream=${upstreamUrl} final=${upstream.url}`
+    );
 
     return new Response(upstream.body, {
       status: upstream.status,
-      headers: buildResponseHeaders(upstream.headers, incomingUrl),
+      headers: buildResponseHeaders(upstream.headers),
     });
   } catch (err) {
     console.error(
