@@ -123,15 +123,14 @@ deploy:gitlab-proxy:
         corepack enable && corepack prepare pnpm@latest --activate
         pnpm install --frozen-lockfile
 
-        pkill -f "tsx src/gitlab/proxy.ts" || true
-
-        PNPM_BIN="$(command -v pnpm)"
-        if [ -z "$PNPM_BIN" ]; then
-          echo "==> GitLab API proxy deploy failed: pnpm 路径未找到"
+        if ! command -v screen >/dev/null 2>&1; then
+          echo "==> GitLab API proxy deploy failed: screen 未安装"
           exit 1
         fi
 
-        nohup sh -lc "set -a; . ./.env.proxy; set +a; \"$PNPM_BIN\" run start:gitlab-proxy" > proxy.log 2>&1 &
+        screen -S gitlab-api-proxy -X quit || true
+
+        screen -dmS gitlab-api-proxy bash -lc 'set -a; . ./.env.proxy; set +a; corepack enable && pnpm run start:gitlab-proxy >> proxy.log 2>&1'
 
         sleep 5
         if wget -qO- http://127.0.0.1:${PROXY_LISTEN_PORT:-8787}/health > /dev/null; then
