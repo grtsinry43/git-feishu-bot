@@ -249,12 +249,20 @@ export async function sendDailyDigest(): Promise<void> {
     });
 
   const stats = {
-    pushes: 0,
     merges: mergedMRs.length,
-    reviews: yesterdayEvents.filter((e) => e.eventType === "review_requested").length,
+    reviewRequests: yesterdayEvents.filter((e) => e.eventType === "review_requested").length,
+    approvals: yesterdayEvents.filter((e) => e.eventType === "mr_approved").length,
     comments: yesterdayEvents.filter(
       (e) => e.eventType === "mr_commented" || e.eventType === "mention"
     ).length,
+    issueOpened: yesterdayEvents.filter((e) => e.eventType === "issue_opened").length,
+    issueAssigned: yesterdayEvents.filter((e) => e.eventType === "issue_assigned").length,
+    issueClosed: yesterdayEvents.filter((e) => e.eventType === "issue_closed").length,
+    mrOpened: yesterdayEvents.filter((e) => e.eventType === "mr_opened").length,
+    mrAssigned: yesterdayEvents.filter((e) => e.eventType === "mr_assigned").length,
+    deploySuccess: yesterdayEvents.filter((e) => e.eventType === "deploy_success").length,
+    deployFailed: yesterdayEvents.filter((e) => e.eventType === "deploy_failed").length,
+    pipelineFailed: failedPipelines.length,
   };
 
   const apiPendingReviews = await fetchPendingReviewsFromApi(useGithub, useGitlab);
@@ -271,7 +279,7 @@ export async function sendDailyDigest(): Promise<void> {
   const pendingReviews = [...pendingMap.values()].sort((a, b) => b.waitDays - a.waitDays);
 
   console.log(
-    `[日报] 汇总完成：merged=${mergedMRs.length} failed=${failedPipelines.length} pending=${pendingReviews.length} reviews=${stats.reviews} comments=${stats.comments}`
+    `[日报] 汇总完成：merged=${mergedMRs.length} pending=${pendingReviews.length} reviewRequests=${stats.reviewRequests} approvals=${stats.approvals} comments=${stats.comments} issueOpened=${stats.issueOpened} issueAssigned=${stats.issueAssigned} issueClosed=${stats.issueClosed} mrOpened=${stats.mrOpened} mrAssigned=${stats.mrAssigned} deploySuccess=${stats.deploySuccess} deployFailed=${stats.deployFailed} pipelineFailed=${stats.pipelineFailed}`
   );
 
   const card = buildDailyDigestCard({

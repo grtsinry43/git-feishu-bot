@@ -3,7 +3,20 @@ interface DigestData {
   mergedMRs: { repo: string; number?: number; title: string; url: string; actor: string }[];
   pendingReviews: { repo: string; number?: number; title: string; url: string; waitDays: number }[];
   failedPipelines: { repo: string; title: string; url: string; actor: string }[];
-  stats: { pushes: number; merges: number; reviews: number; comments: number };
+  stats: {
+    merges: number;
+    reviewRequests: number;
+    approvals: number;
+    comments: number;
+    issueOpened: number;
+    issueAssigned: number;
+    issueClosed: number;
+    mrOpened: number;
+    mrAssigned: number;
+    deploySuccess: number;
+    deployFailed: number;
+    pipelineFailed: number;
+  };
 }
 
 export function buildDailyDigestCard(data: DigestData): Record<string, any> {
@@ -55,12 +68,21 @@ export function buildDailyDigestCard(data: DigestData): Record<string, any> {
   // Activity stats
   const statsLines = [
     `MR 合并：${data.stats.merges}`,
-    `代码审核：${data.stats.reviews}`,
-    `评论：${data.stats.comments}`,
+    `审核请求：${data.stats.reviewRequests}`,
+    `审核通过：${data.stats.approvals}`,
+    `MR 打开：${data.stats.mrOpened}`,
+    `MR 指派：${data.stats.mrAssigned}`,
+    `Issue 打开：${data.stats.issueOpened}`,
+    `Issue 指派：${data.stats.issueAssigned}`,
+    `Issue 关闭：${data.stats.issueClosed}`,
+    `评论/@提及：${data.stats.comments}`,
+    `部署成功：${data.stats.deploySuccess}`,
+    `部署失败：${data.stats.deployFailed}`,
+    `Pipeline 失败：${data.stats.pipelineFailed}`,
   ];
   sections.push({
     tag: "markdown",
-    content: `**📈 昨日活跃度**\n${statsLines.join(" · ")}`,
+    content: `**📈 昨日活跃度**\n${statsLines.join("\n")}`,
   });
 
   // Handle empty digest

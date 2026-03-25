@@ -88,6 +88,60 @@ export async function registerWebhookForAllProjects(): Promise<void> {
   console.log(`[gitlab-setup] Done. Registered webhooks for ${registered} projects.`);
 }
 
+export async function unregisterWebhookForProject(projectId: number): Promise<void> {
+  const webhookUrl = config.gitlab.projectWebhookUrl;
+  if (!webhookUrl) {
+    console.warn("[gitlab-setup] GITLAB_PROJECT_WEBHOOK_URL not set, skipping uninstall");
+    return;
+  }
+
+  const existing = await gitlabApi<Array<{ url: string; id: number }>>(
+    `projects/${projectId}/hooks`
+  );
+  const existingHook = existing.find((h) => h.url === webhookUrl);
+  if (!existingHook) {
+    console.log(`[gitlab-setup] No matching webhook found for project ${projectId}`);
+    return;
+  }
+
+  await gitlabApi(`projects/${projectId}/hooks/${existingHook.id}`, {
+    method: "DELETE",
+  });
+  console.log(`[gitlab-setup] Removed webhook for project ${projectId}`);
+}
+
+export async function unregisterWebhookForAllProjects(): Promise<void> {
+  console.log("[gitlab-setup] Uninstalling webhooks for all projects...");
+
+  let page = 1;
+  let removed = 0;
+
+  while (true) {
+    const projects = await gitlabApi<Array<{ id: number; path_with_namespace: string }>>(
+      `projects?per_page=100&page=${page}&membership=true`
+    );
+
+    if (projects.length === 0) break;
+
+    for (const project of projects) {
+      try {
+        await unregisterWebhookForProject(project.id);
+        removed++;
+      } catch (err) {
+        console.error(
+          `[gitlab-setup] Uninstall failed for ${project.path_with_namespace}:`,
+          err
+        );
+      }
+    }
+
+    if (projects.length < 100) break;
+    page++;
+  }
+
+  console.log(`[gitlab-setup] Done. Processed uninstall for ${removed} projects.`);
+}
+
 async function gitlabApi<T = any>(
   path: string,
   options?: { method?: string; body?: Record<string, any> }
@@ -107,5 +161,14 @@ async function gitlabApi<T = any>(
     throw new Error(`GitLab API ${res.status}: ${text}`);
   }
 
-  return res.json() as Promise<T>;
+  if (res.status === 204) {
+    return undefined as T;
+  }
+
+  const text = await res.text();
+  if (!text) {
+    return undefined as T;
+  }
+
+  return JSON.parse(text) as T;
 }

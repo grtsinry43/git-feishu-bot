@@ -50,7 +50,7 @@ gitlab.post("/", async (c) => {
   // Fire and forget - handles both System Hook repo events and Project Hook events
   (async () => {
     try {
-      const result = normalizeGitLabEvent(objectKind, body);
+      const result = await normalizeGitLabEvent(objectKind, body);
       if (!result) {
         console.log(`[GitLab] 此次 webhook 未生成可路由事件：object_kind=${objectKind}`);
         return;

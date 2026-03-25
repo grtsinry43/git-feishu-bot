@@ -1,7 +1,9 @@
 import { nanoid } from "nanoid";
 import type { GitEvent, EventType } from "../types.js";
+import { config } from "../config.js";
 
 const MENTION_REGEX = /@([\w][\w-]*)/g;
+const gitlabAuthorCache = new Map<string, string | null>();
 
 function logNormalized(source: "github" | "gitlab", reason: string, event: GitEvent | GitEvent[] | null) {
   if (!event) {
@@ -46,6 +48,107 @@ function inferGitLabDeployStage(body: Record<string, any>): { environment?: stri
     undefined;
 
   return { environment, url };
+}
+
+function findUsernameById(
+  users: Array<Record<string, any> | undefined>,
+  userId: number | undefined
+): string | undefined {
+  if (!userId) return undefined;
+
+  for (const user of users) {
+    if (!user) continue;
+    if (user.id === userId && typeof user.username === "string") {
+      return user.username;
+    }
+  }
+
+  return undefined;
+}
+
+async function gitlabApi<T>(path: string): Promise<T> {
+  const base = config.gitlab.url.replace(/\/$/, "");
+  const res = await fetch(`${base}/api/v4${path}`, {
+    headers: {
+      "PRIVATE-TOKEN": config.gitlab.token,
+    },
+  });
+
+  if (!res.ok) {
+    throw new Error(`GitLab API ${res.status}: ${path}`);
+  }
+
+  return res.json() as Promise<T>;
+}
+
+async function resolveGitLabIssueAuthorUsername(body: Record<string, any>): Promise<string | undefined> {
+  const direct = body.issue?.author?.username as string | undefined;
+  if (direct) return direct;
+
+  const authorId = (body.issue?.author_id ?? body.object_attributes?.author_id) as number | undefined;
+  const fromParticipants = findUsernameById(
+    [body.user, ...(body.assignees ?? []), body.assignee],
+    authorId
+  );
+  if (fromParticipants) return fromParticipants;
+
+  const projectId = body.project?.id as number | undefined;
+  const issueIid = (body.issue?.iid ?? body.object_attributes?.iid) as number | undefined;
+  if (!config.gitlab.token || !projectId || !issueIid || !authorId) return undefined;
+
+  const cacheKey = `issue:${projectId}:${issueIid}:${authorId}`;
+  if (gitlabAuthorCache.has(cacheKey)) {
+    return gitlabAuthorCache.get(cacheKey) ?? undefined;
+  }
+
+  try {
+    const issue = await gitlabApi<{ author?: { username?: string } }>(
+      `/projects/${encodeURIComponent(projectId)}/issues/${issueIid}`
+    );
+    const username = issue.author?.username ?? null;
+    gitlabAuthorCache.set(cacheKey, username);
+    return username ?? undefined;
+  } catch (err) {
+    console.error(`[标准化:gitlab] 通过 API 获取 Issue 作者失败：project=${projectId} iid=${issueIid}`, err);
+    gitlabAuthorCache.set(cacheKey, null);
+    return undefined;
+  }
+}
+
+async function resolveGitLabMrAuthorUsername(body: Record<string, any>): Promise<string | undefined> {
+  const direct =
+    (body.merge_request?.author?.username as string | undefined) ??
+    (body.object_attributes?.author?.username as string | undefined);
+  if (direct) return direct;
+
+  const authorId = (body.merge_request?.author_id ?? body.object_attributes?.author_id) as number | undefined;
+  const fromParticipants = findUsernameById(
+    [body.user, ...(body.assignees ?? []), ...(body.reviewers ?? []), body.assignee],
+    authorId
+  );
+  if (fromParticipants) return fromParticipants;
+
+  const projectId = body.project?.id as number | undefined;
+  const mrIid = (body.merge_request?.iid ?? body.object_attributes?.iid) as number | undefined;
+  if (!config.gitlab.token || !projectId || !mrIid || !authorId) return undefined;
+
+  const cacheKey = `mr:${projectId}:${mrIid}:${authorId}`;
+  if (gitlabAuthorCache.has(cacheKey)) {
+    return gitlabAuthorCache.get(cacheKey) ?? undefined;
+  }
+
+  try {
+    const mr = await gitlabApi<{ author?: { username?: string } }>(
+      `/projects/${encodeURIComponent(projectId)}/merge_requests/${mrIid}`
+    );
+    const username = mr.author?.username ?? null;
+    gitlabAuthorCache.set(cacheKey, username);
+    return username ?? undefined;
+  } catch (err) {
+    console.error(`[标准化:gitlab] 通过 API 获取 MR 作者失败：project=${projectId} iid=${mrIid}`, err);
+    gitlabAuthorCache.set(cacheKey, null);
+    return undefined;
+  }
 }
 
 // ─── GitHub ──────────────────────────────────────────────────────────
@@ -511,10 +614,10 @@ export function normalizeGitHubEvent(
 
 // ─── GitLab ──────────────────────────────────────────────────────────
 
-export function normalizeGitLabEvent(
+export async function normalizeGitLabEvent(
   objectKind: string,
   body: Record<string, any>
-): GitEvent | GitEvent[] | null {
+): Promise<GitEvent | GitEvent[] | null> {
   const project = body.project;
   const repo = project
     ? {
@@ -635,8 +738,7 @@ export function normalizeGitLabEvent(
 
     // MR approved — notify MR author
     if (action === "approved" || action === "approval") {
-      const mrAuthor = body.object_attributes?.last_commit?.author?.username
-        ?? (body.assignees?.[0]?.username as string | undefined);
+      const mrAuthor = await resolveGitLabMrAuthorUsername(body);
       // For approval events, the actor IS the approver
       if (mrAuthor && mrAuthor !== actor.username) {
         return finish("merge_request.approved", {
@@ -689,8 +791,7 @@ export function normalizeGitLabEvent(
     if (action === "merge") {
       const targets: string[] = [];
       // Notify MR author
-      const mrAuthor = attrs.last_commit?.author?.username
-        ?? body.merge_request?.author?.username;
+      const mrAuthor = await resolveGitLabMrAuthorUsername(body);
       if (mrAuthor && mrAuthor !== actor.username) {
         targets.push(mrAuthor);
       }
@@ -723,8 +824,7 @@ export function normalizeGitLabEvent(
     // MR closed (not merged) — notify author + assignees
     if (action === "close") {
       const targets: string[] = [];
-      const mrAuthor = attrs.last_commit?.author?.username
-        ?? body.merge_request?.author?.username;
+      const mrAuthor = await resolveGitLabMrAuthorUsername(body);
       if (mrAuthor && mrAuthor !== actor.username) {
         targets.push(mrAuthor);
       }
@@ -821,9 +921,7 @@ export function normalizeGitLabEvent(
         if (a.username !== actor.username) targets.push(a.username);
       }
       // Also notify author
-      const issueAuthor = attrs.author_id
-        ? (body.assignees ?? []).find((a: any) => a.id === attrs.author_id)?.username
-        : undefined;
+      const issueAuthor = await resolveGitLabIssueAuthorUsername(body);
       if (issueAuthor && issueAuthor !== actor.username && !targets.includes(issueAuthor)) {
         targets.push(issueAuthor);
       }
@@ -898,7 +996,7 @@ export function normalizeGitLabEvent(
 
     // 2) mr_commented — notify MR author (if comment is on a MR)
     if (noteable === "MergeRequest" && body.merge_request) {
-      const mrAuthorUsername = body.merge_request.author?.username as string | undefined;
+      const mrAuthorUsername = await resolveGitLabMrAuthorUsername(body);
       if (
         mrAuthorUsername &&
         mrAuthorUsername !== actor.username &&
@@ -924,7 +1022,7 @@ export function normalizeGitLabEvent(
 
     // 3) issue_commented — notify Issue author (if comment is on an Issue)
     if (noteable === "Issue" && body.issue) {
-      const issueAuthorUsername = body.issue.author?.username as string | undefined;
+      const issueAuthorUsername = await resolveGitLabIssueAuthorUsername(body);
       if (
         issueAuthorUsername &&
         issueAuthorUsername !== actor.username &&
