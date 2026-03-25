@@ -162,6 +162,24 @@ export function normalizeGitHubEvent(
     return event;
   };
 
+  if (eventName === "push") {
+    const pusher = body.pusher;
+    const commits = Array.isArray(body.commits) ? body.commits : [];
+    return finish("push", {
+      id: nanoid(),
+      source: "github",
+      eventType: "push",
+      actor: { username: pusher?.name ?? actor.username, email: pusher?.email ?? actor.email },
+      targets: [],
+      repo,
+      payload: {
+        title: `${commits.length} commit(s) pushed`,
+        url: body.compare as string ?? repo.url,
+      },
+      timestamp: body.head_commit?.timestamp ?? new Date().toISOString(),
+    });
+  }
+
   // PR opened — notify assignees and requested reviewers
   if (
     eventName === "pull_request" &&
@@ -930,6 +948,23 @@ export async function normalizeGitLabEvent(
       }
     }
 
+  }
+
+  if (objectKind === "push") {
+    const commits = Array.isArray(body.commits) ? body.commits : [];
+    return finish("push", {
+      id: nanoid(),
+      source: "gitlab",
+      eventType: "push",
+      actor,
+      targets: [],
+      repo,
+      payload: {
+        title: `${commits.length} commit(s) pushed`,
+        url: body.compare as string ?? repo.url,
+      },
+      timestamp: body.event_created_at ?? new Date().toISOString(),
+    });
   }
 
   // Note (comment) — only handle new comments, not edits

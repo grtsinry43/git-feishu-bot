@@ -4,6 +4,12 @@ stages:
 
 variables:
   DEPLOY_PATH: ~/git-feishu-bot
+  PROXY_DEPLOY_PATH: ~/git-feishu-bot-proxy
+  PROXY_SSH_HOST: 192.168.1.128
+  PROXY_SSH_PORT: 22
+  PROXY_SSH_USER: root
+  PROXY_GITLAB_INTERNAL_URL: http://192.168.1.10
+  PROXY_LISTEN_PORT: 8787
 
 # ─── 类型检查 ────────────────────────────────────────────────────────
 typecheck:
@@ -82,3 +88,57 @@ deploy:
   environment:
     name: production
     url: https://${DEPLOY_DOMAIN}
+
+# ─── GitLab API Proxy 部署（SSH 用户名密码 → 内网 192.168.1.128）───────
+deploy:gitlab-proxy:
+  stage: deploy
+  tags:
+    - node
+  image: alpine:latest
+  before_script:
+    - apk add --no-cache openssh-client rsync sshpass
+  script:
+    - export SSHPASS="${PROXY_SSH_PASSWORD}"
+    - |
+      sshpass -e rsync -avz --delete \
+        --exclude '.git/' \
+        --exclude 'node_modules/' \
+        --exclude 'data/' \
+        --exclude '.env' \
+        --exclude '.env.proxy' \
+        --exclude '*.db' \
+        --exclude '*.db-journal' \
+        -e "ssh -p ${PROXY_SSH_PORT:-22} -o StrictHostKeyChecking=no" \
+        ./ ${PROXY_SSH_USER}@${PROXY_SSH_HOST}:${PROXY_DEPLOY_PATH}/
+
+    - |
+      sshpass -e ssh ${PROXY_SSH_USER}@${PROXY_SSH_HOST} -p ${PROXY_SSH_PORT:-22} -o StrictHostKeyChecking=no << DEPLOY_PROXY
+        set -e
+        cd ${PROXY_DEPLOY_PATH}
+
+        echo "==> Deploying GitLab API proxy: ${CI_COMMIT_TAG:-${CI_COMMIT_SHORT_SHA}}"
+
+        cat > .env.proxy << EOF
+        GITLAB_INTERNAL_URL=${PROXY_GITLAB_INTERNAL_URL}
+        GITLAB_PROXY_PORT=${PROXY_LISTEN_PORT:-8787}
+        EOF
+
+        corepack enable && corepack prepare pnpm@latest --activate
+        pnpm install --frozen-lockfile
+
+        pkill -f "tsx src/gitlab/proxy.ts" || true
+
+        nohup sh -lc 'set -a; . ./.env.proxy; set +a; pnpm run start:gitlab-proxy' > proxy.log 2>&1 &
+
+        echo "==> Waiting for proxy health..."
+        sleep 5
+        if wget -qO- http://127.0.0.1:${PROXY_LISTEN_PORT:-8787}/health > /dev/null; then
+          echo "==> GitLab API proxy deploy successful!"
+        else
+          echo "==> GitLab API proxy health check failed!"
+          tail -n 50 proxy.log || true
+          exit 1
+        fi
+      DEPLOY_PROXY
+  rules:
+    - if: $CI_COMMIT_TAG

@@ -4,6 +4,7 @@ interface DigestData {
   pendingReviews: { repo: string; number?: number; title: string; url: string; waitDays: number }[];
   failedPipelines: { repo: string; title: string; url: string; actor: string }[];
   stats: {
+    pushes: number;
     merges: number;
     reviewRequests: number;
     approvals: number;
@@ -67,6 +68,7 @@ export function buildDailyDigestCard(data: DigestData): Record<string, any> {
 
   // Activity stats
   const statsLines = [
+    `Push：${data.stats.pushes}`,
     `MR 合并：${data.stats.merges}`,
     `审核请求：${data.stats.reviewRequests}`,
     `审核通过：${data.stats.approvals}`,
@@ -86,10 +88,24 @@ export function buildDailyDigestCard(data: DigestData): Record<string, any> {
   });
 
   // Handle empty digest
+  const hasAnyActivity =
+    data.stats.pushes > 0 ||
+    data.stats.merges > 0 ||
+    data.stats.reviewRequests > 0 ||
+    data.stats.approvals > 0 ||
+    data.stats.comments > 0 ||
+    data.stats.issueOpened > 0 ||
+    data.stats.issueAssigned > 0 ||
+    data.stats.issueClosed > 0 ||
+    data.stats.mrOpened > 0 ||
+    data.stats.mrAssigned > 0 ||
+    data.stats.deploySuccess > 0 ||
+    data.stats.deployFailed > 0 ||
+    data.stats.pipelineFailed > 0;
+
   if (
-    data.mergedMRs.length === 0 &&
-    data.pendingReviews.length === 0 &&
-    data.failedPipelines.length === 0
+    !hasAnyActivity &&
+    data.pendingReviews.length === 0
   ) {
     sections.unshift({
       tag: "markdown",

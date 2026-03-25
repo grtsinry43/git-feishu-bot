@@ -249,6 +249,7 @@ export async function sendDailyDigest(): Promise<void> {
     });
 
   const stats = {
+    pushes: yesterdayEvents.filter((e) => e.eventType === "push").length,
     merges: mergedMRs.length,
     reviewRequests: yesterdayEvents.filter((e) => e.eventType === "review_requested").length,
     approvals: yesterdayEvents.filter((e) => e.eventType === "mr_approved").length,
@@ -279,7 +280,7 @@ export async function sendDailyDigest(): Promise<void> {
   const pendingReviews = [...pendingMap.values()].sort((a, b) => b.waitDays - a.waitDays);
 
   console.log(
-    `[日报] 汇总完成：merged=${mergedMRs.length} pending=${pendingReviews.length} reviewRequests=${stats.reviewRequests} approvals=${stats.approvals} comments=${stats.comments} issueOpened=${stats.issueOpened} issueAssigned=${stats.issueAssigned} issueClosed=${stats.issueClosed} mrOpened=${stats.mrOpened} mrAssigned=${stats.mrAssigned} deploySuccess=${stats.deploySuccess} deployFailed=${stats.deployFailed} pipelineFailed=${stats.pipelineFailed}`
+    `[日报] 汇总完成：pushes=${stats.pushes} merged=${mergedMRs.length} pending=${pendingReviews.length} reviewRequests=${stats.reviewRequests} approvals=${stats.approvals} comments=${stats.comments} issueOpened=${stats.issueOpened} issueAssigned=${stats.issueAssigned} issueClosed=${stats.issueClosed} mrOpened=${stats.mrOpened} mrAssigned=${stats.mrAssigned} deploySuccess=${stats.deploySuccess} deployFailed=${stats.deployFailed} pipelineFailed=${stats.pipelineFailed}`
   );
 
   const card = buildDailyDigestCard({

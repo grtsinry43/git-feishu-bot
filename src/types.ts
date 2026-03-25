@@ -1,6 +1,7 @@
 export type GitSource = "github" | "gitlab";
 
 export type EventType =
+  | "push"
   | "review_requested"
   | "issue_opened"
   | "issue_assigned"

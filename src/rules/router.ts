@@ -29,12 +29,13 @@ const BATCHED_EVENTS: Set<EventType> = new Set([
 export async function routeEvent(event: GitEvent): Promise<void> {
   const isImmediate = IMMEDIATE_EVENTS.has(event.eventType);
   const isBatched = BATCHED_EVENTS.has(event.eventType);
+  const isStoredOnly = event.eventType === "push";
 
   console.log(
     `[路由] 收到事件：id=${event.id} source=${event.source} type=${event.eventType} actor=${event.actor.username} targets=[${event.targets.join(",") || "-"}] repo=${event.repo.name}`
   );
 
-  if (!isImmediate && !isBatched) {
+  if (!isImmediate && !isBatched && !isStoredOnly) {
     console.log(`[路由] 忽略未支持的事件类型：type=${event.eventType} id=${event.id}`);
     return;
   }
@@ -42,6 +43,11 @@ export async function routeEvent(event: GitEvent): Promise<void> {
   // Persist event
   saveEvent(event);
   console.log(`[路由] 已写入事件记录：id=${event.id}`);
+
+  if (isStoredOnly) {
+    console.log(`[路由] 事件仅入库，不发送通知：type=${event.eventType} id=${event.id}`);
+    return;
+  }
 
   const results: RouteResult[] = [];
 

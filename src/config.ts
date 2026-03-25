@@ -21,6 +21,8 @@ export const config = {
     projectWebhookUrl: env("GITLAB_PROJECT_WEBHOOK_URL", ""),
     accessClientId: env("GITLAB_ACCESS_CLIENT_ID", ""),
     accessClientSecret: env("GITLAB_ACCESS_CLIENT_SECRET", ""),
+    internalUrl: env("GITLAB_INTERNAL_URL", ""),
+    proxyPort: parseInt(env("GITLAB_PROXY_PORT", "8787"), 10),
   },
   feishu: {
     appId: env("FEISHU_APP_ID"),
