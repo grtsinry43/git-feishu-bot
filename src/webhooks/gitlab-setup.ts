@@ -1,4 +1,5 @@
 import { config } from "../config.js";
+import { gitlabApi } from "../gitlab/api.js";
 
 const HOOK_EVENTS = {
   deployment_events: true,
@@ -140,35 +141,4 @@ export async function unregisterWebhookForAllProjects(): Promise<void> {
   }
 
   console.log(`[gitlab-setup] Done. Processed uninstall for ${removed} projects.`);
-}
-
-async function gitlabApi<T = any>(
-  path: string,
-  options?: { method?: string; body?: Record<string, any> }
-): Promise<T> {
-  const url = `${config.gitlab.url}/api/v4/${path}`;
-  const res = await fetch(url, {
-    method: options?.method ?? "GET",
-    headers: {
-      "PRIVATE-TOKEN": config.gitlab.token,
-      "Content-Type": "application/json",
-    },
-    body: options?.body ? JSON.stringify(options.body) : undefined,
-  });
-
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`GitLab API ${res.status}: ${text}`);
-  }
-
-  if (res.status === 204) {
-    return undefined as T;
-  }
-
-  const text = await res.text();
-  if (!text) {
-    return undefined as T;
-  }
-
-  return JSON.parse(text) as T;
 }

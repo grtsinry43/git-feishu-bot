@@ -1,17 +1,4 @@
-import { config } from "../config.js";
-
-async function gitlabApi<T>(path: string): Promise<T> {
-  const base = config.gitlab.url.replace(/\/$/, "");
-  const res = await fetch(`${base}/api/v4${path}`, {
-    headers: {
-      "PRIVATE-TOKEN": config.gitlab.token,
-    },
-  });
-  if (!res.ok) {
-    throw new Error(`GitLab API error: ${res.status} ${path}`);
-  }
-  return res.json() as Promise<T>;
-}
+import { gitlabApi } from "../gitlab/api.js";
 
 export interface GitLabMR {
   iid: number;

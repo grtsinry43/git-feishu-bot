@@ -1,6 +1,7 @@
 import { nanoid } from "nanoid";
 import type { GitEvent, EventType } from "../types.js";
 import { config } from "../config.js";
+import { gitlabApi } from "../gitlab/api.js";
 
 const MENTION_REGEX = /@([\w][\w-]*)/g;
 const gitlabAuthorCache = new Map<string, string | null>();
@@ -64,21 +65,6 @@ function findUsernameById(
   }
 
   return undefined;
-}
-
-async function gitlabApi<T>(path: string): Promise<T> {
-  const base = config.gitlab.url.replace(/\/$/, "");
-  const res = await fetch(`${base}/api/v4${path}`, {
-    headers: {
-      "PRIVATE-TOKEN": config.gitlab.token,
-    },
-  });
-
-  if (!res.ok) {
-    throw new Error(`GitLab API ${res.status}: ${path}`);
-  }
-
-  return res.json() as Promise<T>;
 }
 
 async function resolveGitLabIssueAuthorUsername(body: Record<string, any>): Promise<string | undefined> {
