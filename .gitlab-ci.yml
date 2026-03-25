@@ -125,7 +125,13 @@ deploy:gitlab-proxy:
 
         pkill -f "tsx src/gitlab/proxy.ts" || true
 
-        nohup env PATH="$PATH" sh -lc 'set -a; . ./.env.proxy; set +a; pnpm run start:gitlab-proxy' > proxy.log 2>&1 &
+        PNPM_BIN="$(command -v pnpm)"
+        if [ -z "$PNPM_BIN" ]; then
+          echo "==> GitLab API proxy deploy failed: pnpm 路径未找到"
+          exit 1
+        fi
+
+        nohup sh -lc "set -a; . ./.env.proxy; set +a; \"$PNPM_BIN\" run start:gitlab-proxy" > proxy.log 2>&1 &
 
         sleep 5
         if wget -qO- http://127.0.0.1:${PROXY_LISTEN_PORT:-8787}/health > /dev/null; then
