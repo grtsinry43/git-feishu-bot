@@ -116,12 +116,9 @@ deploy:gitlab-proxy:
         set -e
         cd ${PROXY_DEPLOY_PATH}
 
-        echo "==> Deploying GitLab API proxy: ${CI_COMMIT_TAG:-${CI_COMMIT_SHORT_SHA}}"
-
-        cat > .env.proxy << EOF
-        GITLAB_INTERNAL_URL=${PROXY_GITLAB_INTERNAL_URL}
-        GITLAB_PROXY_PORT=${PROXY_LISTEN_PORT:-8787}
-        EOF
+        printf 'GITLAB_INTERNAL_URL=%s\nGITLAB_PROXY_PORT=%s\n' \
+          '${PROXY_GITLAB_INTERNAL_URL}' \
+          '${PROXY_LISTEN_PORT:-8787}' > .env.proxy
 
         corepack enable && corepack prepare pnpm@latest --activate
         pnpm install --frozen-lockfile
@@ -130,12 +127,11 @@ deploy:gitlab-proxy:
 
         nohup sh -lc 'set -a; . ./.env.proxy; set +a; pnpm run start:gitlab-proxy' > proxy.log 2>&1 &
 
-        echo "==> Waiting for proxy health..."
         sleep 5
         if wget -qO- http://127.0.0.1:${PROXY_LISTEN_PORT:-8787}/health > /dev/null; then
-          echo "==> GitLab API proxy deploy successful!"
+          echo "==> GitLab API proxy deploy successful: ${CI_COMMIT_TAG:-${CI_COMMIT_SHORT_SHA}}"
         else
-          echo "==> GitLab API proxy health check failed!"
+          echo "==> GitLab API proxy health check failed: ${CI_COMMIT_TAG:-${CI_COMMIT_SHORT_SHA}}"
           tail -n 50 proxy.log || true
           exit 1
         fi
