@@ -74,6 +74,8 @@ export async function handleAdmin(
       `GitLab Webhook Secret: ${status(config.gitlab.webhookSecret)}`,
       `GitLab Token: ${status(config.gitlab.token)}`,
       `GitLab URL: ${config.gitlab.url}`,
+      `GitLab CF Access Client ID: ${status(config.gitlab.accessClientId)}`,
+      `GitLab CF Access Client Secret: ${status(config.gitlab.accessClientSecret)}`,
       `Feishu App ID: ${status(config.feishu.appId)}`,
       `Feishu Encrypt Key: ${status(config.feishu.encryptKey)}`,
       `日报群: ${digestChatId ? `${status(digestChatId)} (${digestChatId})` : "✗ 未设置，使用 /admin setgroup"}`,
