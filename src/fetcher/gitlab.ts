@@ -36,6 +36,32 @@ export interface GitLabPipeline {
   user: { username: string };
 }
 
+export interface GitLabProjectDetail {
+  id: number;
+  name: string;
+  path_with_namespace: string;
+  web_url: string;
+  description: string | null;
+  default_branch: string | null;
+  visibility: string;
+  star_count: number;
+  open_issues_count: number;
+  last_activity_at: string;
+}
+
+export interface GitLabMrDetail extends GitLabMR {
+  state: string;
+  merge_status?: string;
+  work_in_progress?: boolean;
+  additions?: number;
+  deletions?: number;
+}
+
+export interface GitLabIssueDetail extends GitLabIssue {
+  updated_at: string;
+  web_url: string;
+}
+
 /**
  * Get all open MRs across accessible projects.
  */
@@ -51,6 +77,41 @@ export async function getOpenMRs(): Promise<GitLabMR[]> {
 export async function getProjectOpenMRs(projectId: string | number): Promise<GitLabMR[]> {
   return gitlabApi<GitLabMR[]>(
     `/projects/${encodeURIComponent(projectId)}/merge_requests?state=opened&per_page=100`
+  );
+}
+
+export async function getProject(
+  projectId: string | number
+): Promise<GitLabProjectDetail> {
+  return gitlabApi<GitLabProjectDetail>(
+    `/projects/${encodeURIComponent(projectId)}`
+  );
+}
+
+export async function getMergeRequestByIid(
+  projectId: string | number,
+  iid: number
+): Promise<GitLabMrDetail> {
+  return gitlabApi<GitLabMrDetail>(
+    `/projects/${encodeURIComponent(projectId)}/merge_requests/${iid}`
+  );
+}
+
+export async function getIssueByIid(
+  projectId: string | number,
+  iid: number
+): Promise<GitLabIssueDetail> {
+  return gitlabApi<GitLabIssueDetail>(
+    `/projects/${encodeURIComponent(projectId)}/issues/${iid}`
+  );
+}
+
+export async function getPipelineById(
+  projectId: string | number,
+  pipelineId: number
+): Promise<GitLabPipeline> {
+  return gitlabApi<GitLabPipeline>(
+    `/projects/${encodeURIComponent(projectId)}/pipelines/${pipelineId}`
   );
 }
 

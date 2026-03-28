@@ -18,6 +18,7 @@ export const config = {
     webhookSecret: env("GITLAB_WEBHOOK_SECRET"),
     token: env("GITLAB_TOKEN", ""),
     url: env("GITLAB_URL", "https://gitlab.com"),
+    rawUrl: env("GITLAB_RAW_URL", env("GITLAB_URL", "https://gitlab.com")),
     projectWebhookUrl: env("GITLAB_PROJECT_WEBHOOK_URL", ""),
     accessClientId: env("GITLAB_ACCESS_CLIENT_ID", ""),
     accessClientSecret: env("GITLAB_ACCESS_CLIENT_SECRET", ""),

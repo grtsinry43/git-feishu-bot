@@ -10,6 +10,8 @@ import { handleAdmin } from "./admin.js";
 import { getBotOpenId } from "../notify/client.js";
 import { decryptFeishuEvent } from "./decrypt.js";
 import { createReply } from "./reply.js";
+import { getLinkPreviewData } from "../preview/service.js";
+import { buildLinkPreviewCard } from "../preview/card.js";
 
 const feishu = new Hono();
 
@@ -32,7 +34,7 @@ feishu.post("/", async (c) => {
   }
 
   // Verify token
-  const token = body.token as string | undefined;
+  const token = (body.token ?? body.header?.token) as string | undefined;
   if (token && token !== config.feishu.verificationToken) {
     return c.json({ error: "Invalid verification token" }, 401);
   }
@@ -46,6 +48,50 @@ feishu.post("/", async (c) => {
   }
 
   const eventType = header.event_type as string;
+
+  if (eventType === "url.preview.get") {
+    try {
+      const url = event.context?.url as string | undefined;
+      if (!url) {
+        return c.json({
+          inline: {
+            i18n_title: {
+              zh_cn: "链接预览失败：缺少 URL",
+            },
+          },
+        });
+      }
+
+      const data = await getLinkPreviewData(url);
+      return c.json({
+        inline: {
+          i18n_title: {
+            zh_cn: `${data.repo}${data.number ? `#${data.number}` : ""} · ${data.title}`,
+          },
+          url: {
+            pc: data.url,
+            ios: data.url,
+            android: data.url,
+            web: data.url,
+            copy_url: data.url,
+          },
+        },
+        card: {
+          type: "raw",
+          data: buildLinkPreviewCard(data),
+        },
+      });
+    } catch (err) {
+      console.error("[feishu-preview] Failed to build link preview:", err);
+      return c.json({
+        inline: {
+          i18n_title: {
+            zh_cn: "暂不支持该链接预览",
+          },
+        },
+      });
+    }
+  }
 
   // Only handle incoming messages
   if (eventType !== "im.message.receive_v1") {

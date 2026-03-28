@@ -6,6 +6,8 @@ import { getDb } from "../store/db.js";
 import { events, userMapping, silenceRules } from "../store/schema.js";
 import { count } from "drizzle-orm";
 import type { Reply } from "./reply.js";
+import { getLinkPreviewData } from "../preview/service.js";
+import { buildLinkPreviewCard } from "../preview/card.js";
 
 export async function handleAdmin(
   openId: string,
@@ -123,6 +125,17 @@ export async function handleAdmin(
     return true;
   }
 
+  const previewMatch = args.match(/^preview\s+(https?:\/\/\S+)$/i);
+  if (previewMatch) {
+    try {
+      const data = await getLinkPreviewData(previewMatch[1]);
+      await reply.card(buildLinkPreviewCard(data));
+    } catch (err) {
+      await reply.text(err instanceof Error ? err.message : String(err));
+    }
+    return true;
+  }
+
   // /admin add <open_id> — super admin only
   const addMatch = args.match(/^add\s+(ou_\S+)$/);
   if (addMatch) {
@@ -173,6 +186,7 @@ export async function handleAdmin(
     "/admin setgroup    设置日报群（在群里发）",
     "/admin digest-source  日报来源(github/gitlab/both)",
     "/admin digest-format  日报格式(card/image/both)",
+    "/admin preview <url>  预览链接卡片",
     "/admin config      查看配置状态",
     "/admin stats       系统统计",
     "/admin add <id>    授权管理员（超管）",

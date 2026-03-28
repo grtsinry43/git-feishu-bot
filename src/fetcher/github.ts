@@ -54,6 +54,32 @@ export interface GitHubWorkflowRun {
   triggering_actor: { login: string };
 }
 
+export interface GitHubRepoDetail {
+  full_name: string;
+  html_url: string;
+  description: string | null;
+  default_branch: string;
+  language: string | null;
+  stargazers_count: number;
+  open_issues_count: number;
+  private: boolean;
+}
+
+export interface GitHubPullRequestDetail extends GitHubPR {
+  state: string;
+  merged: boolean;
+  draft: boolean;
+  changed_files: number;
+  additions: number;
+  deletions: number;
+}
+
+export interface GitHubIssueDetail extends GitHubIssue {
+  state: string;
+  comments: number;
+  pull_request?: { url: string };
+}
+
 /**
  * Get open PRs for a specific repo.
  */
@@ -61,6 +87,31 @@ export async function getOpenPRs(repo: string): Promise<GitHubPR[]> {
   return githubApi<GitHubPR[]>(
     `/repos/${repo}/pulls?state=open&per_page=100&sort=updated&direction=desc`
   );
+}
+
+export async function getRepository(repo: string): Promise<GitHubRepoDetail> {
+  return githubApi<GitHubRepoDetail>(`/repos/${repo}`);
+}
+
+export async function getPullRequest(
+  repo: string,
+  number: number
+): Promise<GitHubPullRequestDetail> {
+  return githubApi<GitHubPullRequestDetail>(`/repos/${repo}/pulls/${number}`);
+}
+
+export async function getIssue(
+  repo: string,
+  number: number
+): Promise<GitHubIssueDetail> {
+  return githubApi<GitHubIssueDetail>(`/repos/${repo}/issues/${number}`);
+}
+
+export async function getWorkflowRun(
+  repo: string,
+  runId: number
+): Promise<GitHubWorkflowRun> {
+  return githubApi<GitHubWorkflowRun>(`/repos/${repo}/actions/runs/${runId}`);
 }
 
 /**

@@ -6,6 +6,7 @@ import { getDb } from "./store/db.js";
 import { github } from "./webhooks/github.js";
 import { gitlab } from "./webhooks/gitlab.js";
 import { feishu } from "./commands/handler.js";
+import { preview } from "./preview/http.js";
 import { getRedis } from "./queue/redis.js";
 import { startAggregateWorker } from "./queue/aggregator.js";
 import { getDeferredUserIds, flushDeferred } from "./queue/deferred.js";
@@ -23,6 +24,7 @@ app.get("/health", (c) => {
 app.route("/webhook/github", github);
 app.route("/webhook/gitlab", gitlab);
 app.route("/webhook/feishu", feishu);
+app.route("/api/preview", preview);
 
 // Initialize database on startup
 getDb();
