@@ -37,6 +37,7 @@ const ADMIN_HELP = `
 /admin digest            手动触发日报
 /admin setgroup          设置日报群（在群里发）
 /admin digest-source     日报来源(github/gitlab/both)
+/admin digest-format     日报格式(card/image/both)
 /admin config            查看配置状态
 /admin stats             系统统计
 /admin add <open_id>     授权管理员（超管）
