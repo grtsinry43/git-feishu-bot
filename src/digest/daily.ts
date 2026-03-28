@@ -1,12 +1,15 @@
 import { config } from "../config.js";
 import { queryEvents } from "../store/events.js";
-import { sendGroupCard } from "../notify/client.js";
+import { sendGroupCard, sendGroupImage, uploadImage } from "../notify/client.js";
 import { buildDailyDigestCard } from "../notify/cards/daily-digest.js";
 import { getSetting } from "../store/settings.js";
 import * as github from "../fetcher/github.js";
 import * as gitlab from "../fetcher/gitlab.js";
+import type { DailyDigestData } from "./types.js";
+import { renderDailyDigestImage } from "../notify/renderers/daily-image.js";
 
 type DigestSource = "github" | "gitlab" | "both";
+type DigestFormat = "card" | "image" | "both";
 
 type PendingReview = {
   repo: string;
@@ -20,6 +23,12 @@ function getDigestSource(): DigestSource {
   const val = getSetting("digest_source");
   if (val === "github" || val === "gitlab") return val;
   return "both";
+}
+
+function getDigestFormat(): DigestFormat {
+  const val = getSetting("digest_format");
+  if (val === "image" || val === "both") return val;
+  return "card";
 }
 
 function getDateParts(date: Date, timeZone: string): { year: number; month: number; day: number } {
@@ -283,16 +292,28 @@ export async function sendDailyDigest(): Promise<void> {
     `[日报] 汇总完成：pushes=${stats.pushes} merged=${mergedMRs.length} pending=${pendingReviews.length} reviewRequests=${stats.reviewRequests} approvals=${stats.approvals} comments=${stats.comments} issueOpened=${stats.issueOpened} issueAssigned=${stats.issueAssigned} issueClosed=${stats.issueClosed} mrOpened=${stats.mrOpened} mrAssigned=${stats.mrAssigned} deploySuccess=${stats.deploySuccess} deployFailed=${stats.deployFailed} pipelineFailed=${stats.pipelineFailed}`
   );
 
-  const card = buildDailyDigestCard({
+  const digestData: DailyDigestData = {
     date,
     mergedMRs,
     pendingReviews,
     failedPipelines,
     stats,
-  });
+  };
 
   try {
-    await sendGroupCard(chatId, card);
+    const format = getDigestFormat();
+
+    if (format === "card" || format === "both") {
+      const card = buildDailyDigestCard(digestData);
+      await sendGroupCard(chatId, card);
+    }
+
+    if (format === "image" || format === "both") {
+      const png = renderDailyDigestImage(digestData);
+      const imageKey = await uploadImage(png);
+      await sendGroupImage(chatId, imageKey);
+    }
+
     console.log("[日报] 日报发送成功");
   } catch (err) {
     console.error("[日报] 日报发送失败：", err);

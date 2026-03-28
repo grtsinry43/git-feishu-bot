@@ -60,11 +60,25 @@ export async function handleAdmin(
     return true;
   }
 
+  const formatMatch = args.match(/^digest-format\s+(card|image|both)$/i);
+  if (formatMatch) {
+    const val = formatMatch[1].toLowerCase();
+    setSetting("digest_format", val);
+    await reply.text(`已设置日报发送格式：${val}`);
+    return true;
+  }
+  if (args === "digest-format") {
+    const current = getSetting("digest_format") ?? "card";
+    await reply.text(`当前日报发送格式：${current}\n\n用法：/admin digest-format <card|image|both>`);
+    return true;
+  }
+
   // /admin config
   if (args === "config") {
     const status = (val: string) => (val ? "✓" : "✗");
     const digestChatId = getSetting("digest_chat_id");
     const digestSource = getSetting("digest_source") ?? "both";
+    const digestFormat = getSetting("digest_format") ?? "card";
     const sourceLabel = digestSource === "both" ? "GitHub + GitLab" : digestSource === "github" ? "GitHub" : "GitLab";
     const lines = [
       "当前配置状态：",
@@ -80,6 +94,7 @@ export async function handleAdmin(
       `Feishu Encrypt Key: ${status(config.feishu.encryptKey)}`,
       `日报群: ${digestChatId ? `${status(digestChatId)} (${digestChatId})` : "✗ 未设置，使用 /admin setgroup"}`,
       `日报来源: ${sourceLabel}`,
+      `日报格式: ${digestFormat}`,
       `Redis URL: ${status(config.redis.url)}`,
       `Timezone: ${config.timezone}`,
       `Port: ${config.port}`,
@@ -157,6 +172,7 @@ export async function handleAdmin(
     "/admin digest      手动触发日报",
     "/admin setgroup    设置日报群（在群里发）",
     "/admin digest-source  日报来源(github/gitlab/both)",
+    "/admin digest-format  日报格式(card/image/both)",
     "/admin config      查看配置状态",
     "/admin stats       系统统计",
     "/admin add <id>    授权管理员（超管）",

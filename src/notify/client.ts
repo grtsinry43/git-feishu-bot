@@ -174,6 +174,74 @@ export async function sendGroupText(
   }
 }
 
+export async function uploadImage(
+  image: Buffer,
+  fileName = "daily-digest.png"
+): Promise<string> {
+  const token = await getTenantAccessToken();
+  const form = new FormData();
+  form.set("image_type", "message");
+  const bytes = Uint8Array.from(image);
+  form.set("image", new Blob([bytes], { type: "image/png" }), fileName);
+
+  const res = await fetch(`${FEISHU_BASE}/im/v1/images`, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${token}`,
+    },
+    body: form,
+  });
+
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Failed to upload image: ${res.status} ${body}`);
+  }
+
+  const data = (await res.json()) as {
+    code: number;
+    msg: string;
+    data?: { image_key?: string };
+  };
+  if (data.code !== 0 || !data.data?.image_key) {
+    throw new Error(`Feishu image upload error: ${data.msg}`);
+  }
+
+  return data.data.image_key;
+}
+
+export async function sendGroupImage(
+  chatId: string,
+  imageKey: string
+): Promise<void> {
+  const token = await getTenantAccessToken();
+
+  const res = await fetch(
+    `${FEISHU_BASE}/im/v1/messages?receive_id_type=chat_id`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        receive_id: chatId,
+        msg_type: "image",
+        content: JSON.stringify({ image_key: imageKey }),
+      }),
+    }
+  );
+
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Failed to send group image: ${res.status} ${body}`);
+  }
+
+  const data = (await res.json()) as { code: number; msg: string };
+  if (data.code !== 0) {
+    throw new Error(`Feishu group image error: ${data.msg}`);
+  }
+}
+
 export async function sendText(
   openId: string,
   text: string

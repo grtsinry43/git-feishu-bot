@@ -1,93 +1,19 @@
-interface DigestData {
-  date: string;
-  mergedMRs: { repo: string; number?: number; title: string; url: string; actor: string }[];
-  pendingReviews: { repo: string; number?: number; title: string; url: string; waitDays: number }[];
-  failedPipelines: { repo: string; title: string; url: string; actor: string }[];
-  stats: {
-    pushes: number;
-    merges: number;
-    reviewRequests: number;
-    approvals: number;
-    comments: number;
-    issueOpened: number;
-    issueAssigned: number;
-    issueClosed: number;
-    mrOpened: number;
-    mrAssigned: number;
-    deploySuccess: number;
-    deployFailed: number;
-    pipelineFailed: number;
-  };
+import type { DailyDigestData } from "../../digest/types.js";
+
+function shortRepoName(repo: string): string {
+  const parts = repo.split("/");
+  if (parts.length >= 2) {
+    return parts.slice(-2).join("/");
+  }
+  return repo;
 }
 
-export function buildDailyDigestCard(data: DigestData): Record<string, any> {
+function compactMetric(label: string, value: number): string {
+  return `**${value}** ${label}`;
+}
+
+export function buildDailyDigestCard(data: DailyDigestData): Record<string, any> {
   const sections: any[] = [];
-
-  // Yesterday's merged MRs
-  if (data.mergedMRs.length > 0) {
-    const lines = data.mergedMRs.slice(0, 10).map(
-      (mr) => `• **${mr.repo}#${mr.number ?? ""}** ${mr.title} (by ${mr.actor})`
-    );
-    if (data.mergedMRs.length > 10) {
-      lines.push(`_...还有 ${data.mergedMRs.length - 10} 个_`);
-    }
-    sections.push({
-      tag: "markdown",
-      content: `**✅ 昨日合并 MR (${data.mergedMRs.length})**\n${lines.join("\n")}`,
-    });
-    sections.push({ tag: "hr" });
-  }
-
-  // Pending reviews (highlight stale ones)
-  if (data.pendingReviews.length > 0) {
-    const lines = data.pendingReviews.slice(0, 10).map((pr) => {
-      const staleTag = pr.waitDays > 3 ? " 🔴" : pr.waitDays > 1 ? " 🟡" : "";
-      return `• [${pr.repo}#${pr.number ?? ""}](${pr.url}) ${pr.title} — 等待 ${pr.waitDays} 天${staleTag}`;
-    });
-    if (data.pendingReviews.length > 10) {
-      lines.push(`_...还有 ${data.pendingReviews.length - 10} 个_`);
-    }
-    sections.push({
-      tag: "markdown",
-      content: `**🔍 待审核 MR (${data.pendingReviews.length})**\n${lines.join("\n")}`,
-    });
-    sections.push({ tag: "hr" });
-  }
-
-  // Failed pipelines
-  if (data.failedPipelines.length > 0) {
-    const lines = data.failedPipelines.slice(0, 5).map(
-      (p) => `• **${p.repo}** ${p.title} (by ${p.actor})`
-    );
-    sections.push({
-      tag: "markdown",
-      content: `**❌ 失败的 Pipeline (${data.failedPipelines.length})**\n${lines.join("\n")}`,
-    });
-    sections.push({ tag: "hr" });
-  }
-
-  // Activity stats
-  const statsLines = [
-    `Push：${data.stats.pushes}`,
-    `MR 合并：${data.stats.merges}`,
-    `审核请求：${data.stats.reviewRequests}`,
-    `审核通过：${data.stats.approvals}`,
-    `MR 打开：${data.stats.mrOpened}`,
-    `MR 指派：${data.stats.mrAssigned}`,
-    `Issue 打开：${data.stats.issueOpened}`,
-    `Issue 指派：${data.stats.issueAssigned}`,
-    `Issue 关闭：${data.stats.issueClosed}`,
-    `评论/@提及：${data.stats.comments}`,
-    `部署成功：${data.stats.deploySuccess}`,
-    `部署失败：${data.stats.deployFailed}`,
-    `Pipeline 失败：${data.stats.pipelineFailed}`,
-  ];
-  sections.push({
-    tag: "markdown",
-    content: `**📈 昨日活跃度**\n${statsLines.join("\n")}`,
-  });
-
-  // Handle empty digest
   const hasAnyActivity =
     data.stats.pushes > 0 ||
     data.stats.merges > 0 ||
@@ -103,6 +29,87 @@ export function buildDailyDigestCard(data: DigestData): Record<string, any> {
     data.stats.deployFailed > 0 ||
     data.stats.pipelineFailed > 0;
 
+  const topLine = [
+    compactMetric("Push", data.stats.pushes),
+    compactMetric("合并", data.stats.merges),
+    compactMetric("待审", data.pendingReviews.length),
+    compactMetric("失败流水线", data.stats.pipelineFailed),
+  ].join(" · ");
+
+  const reviewLine = [
+    compactMetric("审核请求", data.stats.reviewRequests),
+    compactMetric("审核通过", data.stats.approvals),
+    compactMetric("评论/@", data.stats.comments),
+  ].join(" · ");
+
+  const mrLine = [
+    compactMetric("MR 打开", data.stats.mrOpened),
+    compactMetric("MR 指派", data.stats.mrAssigned),
+  ].join(" · ");
+
+  const issueLine = [
+    compactMetric("Issue 打开", data.stats.issueOpened),
+    compactMetric("Issue 指派", data.stats.issueAssigned),
+    compactMetric("Issue 关闭", data.stats.issueClosed),
+  ].join(" · ");
+
+  const deliveryLine = [
+    compactMetric("部署成功", data.stats.deploySuccess),
+    compactMetric("部署失败", data.stats.deployFailed),
+  ].join(" · ");
+
+  sections.push({
+    tag: "markdown",
+    content: [
+      `**概览**  ${topLine}`,
+      `审查：${reviewLine}`,
+      `变更：${mrLine}`,
+      `Issue：${issueLine}`,
+      `交付：${deliveryLine}`,
+    ].join("\n"),
+  });
+
+  // Yesterday's merged MRs
+  if (data.mergedMRs.length > 0) {
+    const lines = data.mergedMRs.slice(0, 10).map(
+      (mr) => `• **${shortRepoName(mr.repo)}#${mr.number ?? ""}** ${mr.title} · ${mr.actor}`
+    );
+    if (data.mergedMRs.length > 10) {
+      lines.push(`_...还有 ${data.mergedMRs.length - 10} 个_`);
+    }
+    sections.push({
+      tag: "markdown",
+      content: `**已合并 MR · ${data.mergedMRs.length}**\n${lines.join("\n")}`,
+    });
+  }
+
+  // Pending reviews (highlight stale ones)
+  if (data.pendingReviews.length > 0) {
+    const lines = data.pendingReviews.slice(0, 10).map((pr) => {
+      const staleTag = pr.waitDays > 3 ? " 🔴" : pr.waitDays > 1 ? " 🟡" : "";
+      return `• [${shortRepoName(pr.repo)}#${pr.number ?? ""}](${pr.url}) ${pr.title} · ${pr.waitDays} 天${staleTag}`;
+    });
+    if (data.pendingReviews.length > 10) {
+      lines.push(`_...还有 ${data.pendingReviews.length - 10} 个_`);
+    }
+    sections.push({
+      tag: "markdown",
+      content: `**待审核 MR · ${data.pendingReviews.length}**\n${lines.join("\n")}`,
+    });
+  }
+
+  // Failed pipelines
+  if (data.failedPipelines.length > 0) {
+    const lines = data.failedPipelines.slice(0, 5).map(
+      (p) => `• **${shortRepoName(p.repo)}** ${p.title} · ${p.actor}`
+    );
+    sections.push({
+      tag: "markdown",
+      content: `**失败 Pipeline · ${data.failedPipelines.length}**\n${lines.join("\n")}`,
+    });
+  }
+
+  // Handle empty digest
   if (
     !hasAnyActivity &&
     data.pendingReviews.length === 0
@@ -116,7 +123,7 @@ export function buildDailyDigestCard(data: DigestData): Record<string, any> {
   return {
     config: { wide_screen_mode: true },
     header: {
-      title: { tag: "plain_text", content: `📰 每日摘要 — ${data.date}` },
+      title: { tag: "plain_text", content: `📰 每日摘要 ${data.date}` },
       template: "turquoise",
     },
     elements: sections,
