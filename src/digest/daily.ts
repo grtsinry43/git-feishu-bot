@@ -1,6 +1,6 @@
 import { config } from "../config.js";
 import { queryEvents } from "../store/events.js";
-import { sendGroupCard, sendGroupImage, uploadImage } from "../notify/client.js";
+import { sendCard, sendGroupCard, sendImage, sendGroupImage, uploadImage } from "../notify/client.js";
 import { buildDailyDigestCard } from "../notify/cards/daily-digest.js";
 import { getSetting } from "../store/settings.js";
 import * as github from "../fetcher/github.js";
@@ -202,9 +202,9 @@ function derivePendingReviewsFromDb(
   return [...pendingMap.values()];
 }
 
-export async function sendDailyDigest(): Promise<void> {
+export async function sendDailyDigest(targetOpenId?: string): Promise<void> {
   const chatId = getSetting("digest_chat_id");
-  if (!chatId) {
+  if (!targetOpenId && !chatId) {
     console.log("[日报] 未设置日报群，请先在群里执行 /admin setgroup");
     return;
   }
@@ -305,16 +305,24 @@ export async function sendDailyDigest(): Promise<void> {
 
     if (format === "card" || format === "both") {
       const card = buildDailyDigestCard(digestData);
-      await sendGroupCard(chatId, card);
+      if (targetOpenId) {
+        await sendCard(targetOpenId, card);
+      } else {
+        await sendGroupCard(chatId!, card);
+      }
     }
 
     if (format === "image" || format === "both") {
       const png = renderDailyDigestImage(digestData);
       const imageKey = await uploadImage(png);
-      await sendGroupImage(chatId, imageKey);
+      if (targetOpenId) {
+        await sendImage(targetOpenId, imageKey);
+      } else {
+        await sendGroupImage(chatId!, imageKey);
+      }
     }
 
-    console.log("[日报] 日报发送成功");
+    console.log(`[日报] 日报发送成功${targetOpenId ? "（私信）" : ""}`);
   } catch (err) {
     console.error("[日报] 日报发送失败：", err);
   }

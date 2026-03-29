@@ -2,12 +2,13 @@ import { Resvg } from "@resvg/resvg-js";
 import type { DailyDigestData } from "../../digest/types.js";
 
 const WIDTH = 1200;
-const PADDING = 48;
+const PADDING = 56;
 const CONTENT_WIDTH = WIDTH - PADDING * 2;
-const SECTION_GAP = 24;
-const CARD_GAP = 18;
-const LIST_LINE_HEIGHT = 32;
-const LIST_FONT_SIZE = 24;
+const SECTION_GAP = 36;
+const CARD_GAP = 24;
+const LIST_LINE_HEIGHT = 40;
+const LIST_FONT_SIZE = 22;
+const RADIUS = 14;
 
 type Tone = "neutral" | "good" | "warn" | "danger";
 
@@ -30,7 +31,7 @@ function estimateTokenWidth(token: string): number {
   for (const char of Array.from(token)) {
     if (/\s/.test(char)) width += 8;
     else if (/[\u4e00-\u9fff]/.test(char)) width += 24;
-    else if (/[A-Z]/.test(char)) width += 16;
+    else if (/[A-Z]/.test(char)) width += 15;
     else if (/[a-z0-9]/.test(char)) width += 14;
     else width += 12;
   }
@@ -114,18 +115,18 @@ function buildMetricCards(data: DailyDigestData, y: number): { svg: string; heig
     { label: "失败流水线", value: data.stats.pipelineFailed, tone: "danger" as Tone },
   ];
 
-  const gap = 18;
+  const gap = 20;
   const cardWidth = (CONTENT_WIDTH - gap * 3) / 4;
-  const height = 146;
+  const height = 164;
   const svg = cards
     .map((card, index) => {
       const palette = tonePalette(card.tone);
       const x = PADDING + index * (cardWidth + gap);
       return [
         `<g transform="translate(${x}, ${y})">`,
-        `<rect x="0" y="0" rx="3" ry="3" width="${cardWidth}" height="${height}" fill="${palette.fill}" stroke="${palette.stroke}" stroke-width="2"/>`,
-        `<text x="24" y="42" font-size="24" font-weight="700" fill="${palette.title}">${escapeXml(card.label)}</text>`,
-        `<text x="24" y="102" font-size="54" font-weight="800" fill="#0f2747">${card.value}</text>`,
+        `<rect x="0" y="0" rx="${RADIUS}" ry="${RADIUS}" width="${cardWidth}" height="${height}" fill="${palette.fill}" stroke="${palette.stroke}" stroke-width="2"/>`,
+        `<text x="28" y="48" font-size="24" font-weight="700" fill="${palette.title}">${escapeXml(card.label)}</text>`,
+        `<text x="28" y="118" font-size="54" font-weight="800" fill="#0f2747">${card.value}</text>`,
         `</g>`,
       ].join("");
     })
@@ -146,23 +147,25 @@ function buildStatGrid(data: DailyDigestData, y: number): { svg: string; height:
     `Issue 关闭 ${data.stats.issueClosed}`,
   ];
 
-  const gapX = 14;
-  const gapY = 14;
+  const gapX = 18;
+  const gapY = 16;
   const cols = 4;
-  const cellWidth = (CONTENT_WIDTH - gapX * (cols - 1) - 56) / cols;
-  const cellHeight = 56;
+  const innerPad = 32;
+  const cellWidth = (CONTENT_WIDTH - innerPad * 2 - gapX * (cols - 1)) / cols;
+  const cellHeight = 64;
   const rows = Math.ceil(stats.length / cols);
-  const height = 62 + rows * cellHeight + (rows - 1) * gapY + 18;
+  const titleHeight = 56;
+  const height = titleHeight + 16 + rows * cellHeight + (rows - 1) * gapY + innerPad;
 
   const cells = stats
     .map((stat, index) => {
       const col = index % cols;
       const row = Math.floor(index / cols);
-      const x = 28 + col * (cellWidth + gapX);
-      const cellY = 48 + row * (cellHeight + gapY);
+      const x = innerPad + col * (cellWidth + gapX);
+      const cellY = titleHeight + 16 + row * (cellHeight + gapY);
       return [
-        `<rect x="${x}" y="${cellY}" rx="3" ry="3" width="${cellWidth}" height="${cellHeight}" fill="#f5f8fc" stroke="#d9e4ef" stroke-width="1.5" />`,
-        `<text x="${x + 18}" y="${cellY + 36}" font-size="24" fill="#314862">${escapeXml(stat)}</text>`,
+        `<rect x="${x}" y="${cellY}" rx="10" ry="10" width="${cellWidth}" height="${cellHeight}" fill="#f5f8fc" stroke="#d9e4ef" stroke-width="1.5" />`,
+        `<text x="${x + 20}" y="${cellY + 40}" font-size="24" fill="#314862">${escapeXml(stat)}</text>`,
       ].join("");
     })
     .join("");
@@ -171,8 +174,8 @@ function buildStatGrid(data: DailyDigestData, y: number): { svg: string; height:
     height,
     svg: [
       `<g transform="translate(${PADDING}, ${y})">`,
-      `<rect x="0" y="0" rx="3" ry="3" width="${CONTENT_WIDTH}" height="${height}" fill="#ffffff" stroke="#d5dde8" stroke-width="2" />`,
-      `<text x="28" y="38" font-size="30" font-weight="700" fill="#133153">关键指标</text>`,
+      `<rect x="0" y="0" rx="${RADIUS}" ry="${RADIUS}" width="${CONTENT_WIDTH}" height="${height}" fill="#ffffff" stroke="#d5dde8" stroke-width="2" />`,
+      `<text x="${innerPad}" y="42" font-size="30" font-weight="700" fill="#133153">关键指标</text>`,
       cells,
       `</g>`,
     ].join(""),
@@ -188,8 +191,20 @@ function buildOutcomeCharts(data: DailyDigestData, y: number): { svg: string; he
   const deliveryFail = data.stats.deployFailed + data.stats.pipelineFailed;
   const deliveryTotal = deliverySuccess + deliveryFail;
 
-  const chartWidth = (CONTENT_WIDTH - 56 - 20) / 2;
-  const height = 284;
+  const chartGap = 24;
+  const chartWidth = (CONTENT_WIDTH - chartGap) / 2;
+  const innerPad = 28;
+  const barHeight = 14;
+  const barWidth = chartWidth - innerPad * 2;
+
+  // Vertical rhythm (compact)
+  const titleY = 38;
+  const numberY = 84;
+  const subtitleY = 110;
+  const barY = 132;
+  const legend1Y = 174;
+  const legend2Y = 206;
+  const height = 236;
 
   const buildChart = (
     x: number,
@@ -202,29 +217,28 @@ function buildOutcomeCharts(data: DailyDigestData, y: number): { svg: string; he
     successColor: string,
     failColor: string
   ) => {
-    const top = 76;
-    const barWidth = chartWidth - 56;
-    const barHeight = 18;
     const successWidth = total > 0 ? (successValue / total) * barWidth : 0;
     const failWidth = total > 0 ? (failValue / total) * barWidth : 0;
 
     return [
       `<g transform="translate(${x}, 0)">`,
-      `<rect x="0" y="0" rx="3" ry="3" width="${chartWidth}" height="${height}" fill="#f9fbfe" stroke="#dde7f1" stroke-width="1.5" />`,
-      `<text x="24" y="32" font-size="28" font-weight="700" fill="#133153">${escapeXml(title)}</text>`,
-      `<text x="24" y="${top}" font-size="40" font-weight="800" fill="#0f2747">${total}</text>`,
-      `<text x="24" y="${top + 32}" font-size="18" fill="#6a8099">总量</text>`,
-      `<rect x="24" y="${top + 58}" rx="3" ry="3" width="${barWidth}" height="${barHeight}" fill="#e7edf5" />`,
+      `<rect x="0" y="0" rx="${RADIUS}" ry="${RADIUS}" width="${chartWidth}" height="${height}" fill="#f9fbfe" stroke="#dde7f1" stroke-width="1.5" />`,
+      `<text x="${innerPad}" y="${titleY}" font-size="26" font-weight="700" fill="#133153">${escapeXml(title)}</text>`,
+      `<text x="${innerPad}" y="${numberY}" font-size="42" font-weight="800" fill="#0f2747">${total}</text>`,
+      `<text x="${innerPad}" y="${subtitleY}" font-size="16" fill="#6a8099">总量</text>`,
+      `<rect x="${innerPad}" y="${barY}" rx="7" ry="7" width="${barWidth}" height="${barHeight}" fill="#e7edf5" />`,
       successWidth > 0
-        ? `<rect x="24" y="${top + 58}" rx="3" ry="3" width="${successWidth}" height="${barHeight}" fill="${successColor}" />`
+        ? `<rect x="${innerPad}" y="${barY}" rx="7" ry="7" width="${successWidth}" height="${barHeight}" fill="${successColor}" />`
         : "",
       failWidth > 0
-        ? `<rect x="${24 + successWidth}" y="${top + 58}" rx="3" ry="3" width="${failWidth}" height="${barHeight}" fill="${failColor}" />`
+        ? `<rect x="${innerPad + successWidth}" y="${barY}" rx="7" ry="7" width="${failWidth}" height="${barHeight}" fill="${failColor}" />`
         : "",
-      `<circle cx="28" cy="${top + 150}" r="5" fill="${successColor}" />`,
-      `<text x="42" y="${top + 156}" font-size="21" fill="#314862">${escapeXml(successLabel)} ${successValue}</text>`,
-      `<circle cx="28" cy="${top + 194}" r="5" fill="${failColor}" />`,
-      `<text x="42" y="${top + 200}" font-size="21" fill="#314862">${escapeXml(failLabel)} ${failValue}</text>`,
+      `<circle cx="${innerPad + 4}" cy="${legend1Y}" r="5" fill="${successColor}" />`,
+      `<text x="${innerPad + 18}" y="${legend1Y + 6}" font-size="20" fill="#314862">${escapeXml(successLabel)}</text>`,
+      `<text x="${chartWidth - innerPad}" y="${legend1Y + 6}" text-anchor="end" font-size="20" font-weight="600" fill="#0f2747">${successValue}</text>`,
+      `<circle cx="${innerPad + 4}" cy="${legend2Y}" r="5" fill="${failColor}" />`,
+      `<text x="${innerPad + 18}" y="${legend2Y + 6}" font-size="20" fill="#314862">${escapeXml(failLabel)}</text>`,
+      `<text x="${chartWidth - innerPad}" y="${legend2Y + 6}" text-anchor="end" font-size="20" font-weight="600" fill="#0f2747">${failValue}</text>`,
       `</g>`,
     ].join("");
   };
@@ -234,7 +248,7 @@ function buildOutcomeCharts(data: DailyDigestData, y: number): { svg: string; he
     svg: [
       `<g transform="translate(${PADDING}, ${y})">`,
       buildChart(0, "审核", reviewTotal, "通过", reviewApproved, "未通过/待处理", reviewPending, "#31a96c", "#f0b24d"),
-      buildChart(chartWidth + 20, "交付", deliveryTotal, "成功", deliverySuccess, "失败", deliveryFail, "#00a67d", "#e56750"),
+      buildChart(chartWidth + chartGap, "交付", deliveryTotal, "成功", deliverySuccess, "失败", deliveryFail, "#00a67d", "#e56750"),
       `</g>`,
     ].join(""),
   };
@@ -247,22 +261,26 @@ function buildListBlock(
   tone: Tone
 ): { svg: string; height: number } {
   const palette = tonePalette(tone);
-  const contentWidth = CONTENT_WIDTH - 56;
+  const innerPad = 32;
+  const contentWidth = CONTENT_WIDTH - innerPad * 2;
   const wrappedItems = items.map((item) => wrapLine(item, contentWidth, 2));
   const lineCount = wrappedItems.reduce((sum, lines) => sum + lines.length, 0);
-  const titleGap = 14;
-  const height = 64 + titleGap + lineCount * LIST_LINE_HEIGHT + Math.max(items.length - 1, 0) * 8 + 16;
+  const titleGap = 22;
+  const titleHeight = 56;
+  const bottomPad = 28;
+  const itemGap = 12;
+  const height = titleHeight + titleGap + lineCount * LIST_LINE_HEIGHT + Math.max(items.length - 1, 0) * itemGap + bottomPad;
 
-  let currentY = 62 + titleGap;
+  let currentY = titleHeight + titleGap + 6;
   const textSvg = wrappedItems
     .map((lines) => {
       const block = lines
         .map((line, index) => {
           const yPos = currentY + index * LIST_LINE_HEIGHT;
-          return `<text x="28" y="${yPos}" font-size="${LIST_FONT_SIZE}" fill="#243447">${escapeXml(index === 0 ? `• ${line}` : `  ${line}`)}</text>`;
+          return `<text x="${innerPad}" y="${yPos}" font-size="${LIST_FONT_SIZE}" fill="#243447">${escapeXml(index === 0 ? `• ${line}` : `  ${line}`)}</text>`;
         })
         .join("");
-      currentY += lines.length * LIST_LINE_HEIGHT + 8;
+      currentY += lines.length * LIST_LINE_HEIGHT + itemGap;
       return block;
     })
     .join("");
@@ -271,8 +289,8 @@ function buildListBlock(
     height,
     svg: [
       `<g transform="translate(${PADDING}, ${y})">`,
-      `<rect x="0" y="0" rx="3" ry="3" width="${CONTENT_WIDTH}" height="${height}" fill="${palette.fill}" stroke="${palette.stroke}" stroke-width="2" />`,
-      `<text x="28" y="38" font-size="30" font-weight="700" fill="${palette.title}">${escapeXml(title)}</text>`,
+      `<rect x="0" y="0" rx="${RADIUS}" ry="${RADIUS}" width="${CONTENT_WIDTH}" height="${height}" fill="${palette.fill}" stroke="${palette.stroke}" stroke-width="2" />`,
+      `<text x="${innerPad}" y="42" font-size="30" font-weight="700" fill="${palette.title}">${escapeXml(title)}</text>`,
       textSvg,
       `</g>`,
     ].join(""),
@@ -311,7 +329,7 @@ export function renderDailyDigestImage(data: DailyDigestData): Buffer {
       : ["昨日没有失败流水线"];
 
   const pieces: string[] = [];
-  let currentY = 170;
+  let currentY = 180;
 
   const metricCards = buildMetricCards(data, currentY);
   pieces.push(metricCards.svg);
@@ -352,13 +370,13 @@ export function renderDailyDigestImage(data: DailyDigestData): Buffer {
   pieces.push(pipelineBlock.svg);
   currentY += pipelineBlock.height;
 
-  const footerY = currentY + 34;
-  const height = footerY + 28 + PADDING;
+  const footerY = currentY + 40;
+  const height = footerY + 32 + PADDING;
   const svg = [
     `<svg width="${WIDTH}" height="${height}" viewBox="0 0 ${WIDTH} ${height}" xmlns="http://www.w3.org/2000/svg">`,
-    `<style>
-      text { font-family: "Noto Sans CJK SC", "Noto Sans", "DejaVu Sans", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "WenQuanYi Zen Hei", sans-serif; }
-    </style>`,
+    `<style>`,
+    `  text { font-family: "Noto Sans SC", "Noto Sans CJK SC", "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif; }`,
+    `</style>`,
     `<defs>`,
     `<linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">`,
     `<stop offset="0%" stop-color="#f6fbff" />`,
@@ -368,10 +386,10 @@ export function renderDailyDigestImage(data: DailyDigestData): Buffer {
     `<rect x="0" y="0" width="${WIDTH}" height="${height}" fill="url(#bg)" />`,
     `<circle cx="1080" cy="112" r="160" fill="#dff0ff" opacity="0.55" />`,
     `<circle cx="130" cy="90" r="88" fill="#d8f6ea" opacity="0.7" />`,
-    `<text x="${PADDING}" y="70" font-size="48" font-weight="800" fill="#0f2747">研发日报</text>`,
-    `<text x="${PADDING}" y="118" font-size="28" fill="#45617f">${escapeXml(data.date)}</text>`,
-    `<text x="${PADDING}" y="150" font-size="22" fill="#69819b">代码、审查与交付概览</text>`,
-    `<text x="${WIDTH - PADDING}" y="70" text-anchor="end" font-size="22" fill="#4f7593">${escapeXml("链接 Gitlab Github 与飞书，高效开发！")}</text>`,
+    `<text x="${PADDING}" y="72" font-size="48" font-weight="800" fill="#0f2747">研发日报</text>`,
+    `<text x="${PADDING}" y="124" font-size="28" fill="#45617f">${escapeXml(data.date)}</text>`,
+    `<text x="${PADDING}" y="160" font-size="22" fill="#69819b">代码、审查与交付概览</text>`,
+    `<text x="${WIDTH - PADDING}" y="72" text-anchor="end" font-size="22" fill="#4f7593">${escapeXml("链接 Gitlab Github 与飞书，高效开发！")}</text>`,
     pieces.join(""),
     `<text x="${PADDING}" y="${footerY}" font-size="18" fill="#6c8198">${escapeXml(`Generated at: ${generatedAt} by git-feishu-bot`)}</text>`,
     `</svg>`,
@@ -381,7 +399,7 @@ export function renderDailyDigestImage(data: DailyDigestData): Buffer {
     fitTo: { mode: "width", value: WIDTH },
     font: {
       loadSystemFonts: true,
-      defaultFontFamily: "Noto Sans CJK SC",
+      defaultFontFamily: "Noto Sans SC",
     },
   });
 

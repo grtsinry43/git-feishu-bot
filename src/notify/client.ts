@@ -242,6 +242,39 @@ export async function sendGroupImage(
   }
 }
 
+export async function sendImage(
+  openId: string,
+  imageKey: string
+): Promise<void> {
+  const token = await getTenantAccessToken();
+
+  const res = await fetch(
+    `${FEISHU_BASE}/im/v1/messages?receive_id_type=open_id`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        receive_id: openId,
+        msg_type: "image",
+        content: JSON.stringify({ image_key: imageKey }),
+      }),
+    }
+  );
+
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Failed to send image: ${res.status} ${body}`);
+  }
+
+  const data = (await res.json()) as { code: number; msg: string };
+  if (data.code !== 0) {
+    throw new Error(`Feishu send image error: ${data.msg}`);
+  }
+}
+
 export async function sendText(
   openId: string,
   text: string

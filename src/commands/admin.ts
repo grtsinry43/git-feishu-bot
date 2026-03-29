@@ -26,10 +26,11 @@ export async function handleAdmin(
 
   const args = text.slice("/admin".length).trim();
 
-  // /admin digest
-  if (args === "digest") {
-    await reply.text("正在触发日报...");
-    sendDailyDigest().catch((err) =>
+  // /admin digest [myself]
+  if (args === "digest" || args === "digest myself") {
+    const isPrivate = args === "digest myself";
+    await reply.text(isPrivate ? "正在生成日报，将私信发送给你..." : "正在触发日报...");
+    sendDailyDigest(isPrivate ? openId : undefined).catch((err) =>
       console.error("[admin] Digest error:", err)
     );
     return true;
@@ -182,7 +183,8 @@ export async function handleAdmin(
   // /admin help or unknown
   const helpLines = [
     "管理员指令：",
-    "/admin digest      手动触发日报",
+    "/admin digest          手动触发日报（发群）",
+    "/admin digest myself   手动触发日报（私信自己）",
     "/admin setgroup    设置日报群（在群里发）",
     "/admin digest-source  日报来源(github/gitlab/both)",
     "/admin digest-format  日报格式(card/image/both)",
