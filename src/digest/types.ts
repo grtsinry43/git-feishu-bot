@@ -19,3 +19,20 @@ export interface DailyDigestData {
     pipelineFailed: number;
   };
 }
+
+export interface WeeklyDigestData {
+  dateRange: string;
+  mergedMRs: { repo: string; number?: number; title: string; url: string; actor: string }[];
+  stalePendingReviews: { repo: string; number: number; title: string; url: string; waitDays: number }[];
+  topContributors: { actor: string; count: number }[];
+  activeRepos: { repo: string; count: number }[];
+  stats: {
+    pushes: number;
+    merges: number;
+    reviewRequests: number;
+    approvals: number;
+    comments: number;
+    issues: number;
+    pipelineFailures: number;
+  };
+}

@@ -21,6 +21,7 @@ export interface GitHubPR {
   number: number;
   title: string;
   html_url: string;
+  repository_url?: string;
   user: { login: string };
   created_at: string;
   updated_at: string;
@@ -80,6 +81,12 @@ export interface GitHubIssueDetail extends GitHubIssue {
   pull_request?: { url: string };
 }
 
+function extractRepoFromApiUrl(url: string | undefined): string | null {
+  if (!url) return null;
+  const match = url.match(/\/repos\/([^/]+\/[^/]+)$/);
+  return match?.[1] ?? null;
+}
+
 /**
  * Get open PRs for a specific repo.
  */
@@ -127,6 +134,7 @@ export async function getOrgOpenPRs(org: string): Promise<GitHubPR[]> {
     number: item.number,
     title: item.title,
     html_url: item.html_url,
+    repository_url: item.repository_url,
     user: item.user,
     created_at: item.created_at,
     updated_at: item.updated_at,
@@ -145,10 +153,11 @@ export async function getMyPRs(username: string): Promise<GitHubPR[]> {
   const result = await githubApi<{ items: any[] }>(
     `/search/issues?q=type:pr+state:open+involves:${username}&per_page=50&sort=updated`
   );
-  return result.items.map((item) => ({
+  const baseItems = result.items.map((item) => ({
     number: item.number,
     title: item.title,
     html_url: item.html_url,
+    repository_url: item.repository_url,
     user: item.user,
     created_at: item.created_at,
     updated_at: item.updated_at,
@@ -158,6 +167,27 @@ export async function getMyPRs(username: string): Promise<GitHubPR[]> {
     head: { ref: "" },
     base: { ref: "" },
   }));
+
+  return Promise.all(
+    baseItems.map(async (item) => {
+      const repo = extractRepoFromApiUrl(item.repository_url);
+      if (!repo) return item;
+
+      try {
+        const pr = await getPullRequest(repo, item.number);
+        return {
+          ...item,
+          requested_reviewers: pr.requested_reviewers ?? [],
+          head: pr.head,
+          base: pr.base,
+          draft: pr.draft,
+        };
+      } catch (err) {
+        console.error(`[github] Failed to enrich PR ${repo}#${item.number}:`, err);
+        return item;
+      }
+    })
+  );
 }
 
 /**
@@ -178,6 +208,15 @@ export async function getFailedWorkflows(
 ): Promise<GitHubWorkflowRun[]> {
   const result = await githubApi<{ workflow_runs: GitHubWorkflowRun[] }>(
     `/repos/${repo}/actions/runs?status=failure&per_page=10`
+  );
+  return result.workflow_runs;
+}
+
+export async function getRecentWorkflowRuns(
+  repo: string
+): Promise<GitHubWorkflowRun[]> {
+  const result = await githubApi<{ workflow_runs: GitHubWorkflowRun[] }>(
+    `/repos/${repo}/actions/runs?per_page=10`
   );
   return result.workflow_runs;
 }

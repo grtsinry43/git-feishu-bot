@@ -90,7 +90,9 @@ export async function getLinkPreviewData(rawUrl: string): Promise<LinkPreviewDat
         title: repo.description ?? repo.full_name,
         url: repo.html_url,
         status: repo.private ? "private" : "public",
+        statusTone: "neutral",
         branch: repo.default_branch,
+        description: repo.description ?? undefined,
         stats: [
           `Language ${repo.language ?? "unknown"}`,
           `Stars ${repo.stargazers_count}`,
@@ -108,6 +110,7 @@ export async function getLinkPreviewData(rawUrl: string): Promise<LinkPreviewDat
         title: pr.title,
         url: pr.html_url,
         status: pr.merged ? "merged" : pr.state,
+        statusTone: pr.merged ? "success" : pr.state === "open" ? "warn" : "neutral",
         number: pr.number,
         actor: pr.user?.login,
         branch: `${pr.head.ref} → ${pr.base.ref}`,
@@ -125,6 +128,7 @@ export async function getLinkPreviewData(rawUrl: string): Promise<LinkPreviewDat
         title: issue.title,
         url: issue.html_url,
         status: issue.state,
+        statusTone: issue.state === "open" ? "warn" : "neutral",
         number: issue.number,
         actor: issue.user?.login,
         labels: issue.labels?.map((label) => label.name) ?? [],
@@ -139,6 +143,14 @@ export async function getLinkPreviewData(rawUrl: string): Promise<LinkPreviewDat
       title: `${run.name} #${run.run_number}`,
       url: run.html_url,
       status: run.conclusion ?? run.status,
+      statusTone:
+        run.conclusion === "failure"
+          ? "danger"
+          : run.conclusion === "success"
+            ? "success"
+            : run.status === "in_progress"
+              ? "warn"
+              : "neutral",
       actor: run.triggering_actor?.login,
       branch: run.head_branch,
       updatedAt: timeAgo(run.created_at),
@@ -156,8 +168,10 @@ export async function getLinkPreviewData(rawUrl: string): Promise<LinkPreviewDat
         title: project.description ?? project.name,
         url: project.web_url,
         status: project.visibility,
+        statusTone: "neutral",
         branch: project.default_branch ?? undefined,
         updatedAt: timeAgo(project.last_activity_at),
+        description: project.description ?? undefined,
         stats: [
           `Stars ${project.star_count}`,
           `Open issues ${project.open_issues_count}`,
@@ -174,6 +188,7 @@ export async function getLinkPreviewData(rawUrl: string): Promise<LinkPreviewDat
         title: mr.title,
         url: mr.web_url,
         status: mr.state,
+        statusTone: mr.state === "merged" ? "success" : mr.state === "opened" ? "warn" : "neutral",
         number: mr.iid,
         actor: mr.author?.username,
         branch: `${mr.source_branch} → ${mr.target_branch}`,
@@ -191,6 +206,7 @@ export async function getLinkPreviewData(rawUrl: string): Promise<LinkPreviewDat
         title: issue.title,
         url: issue.web_url,
         status: issue.state,
+        statusTone: issue.state === "opened" ? "warn" : "neutral",
         number: issue.iid,
         actor: issue.author?.username,
         labels: issue.labels ?? [],
@@ -205,6 +221,14 @@ export async function getLinkPreviewData(rawUrl: string): Promise<LinkPreviewDat
       title: `Pipeline #${pipeline.id}`,
       url: pipeline.web_url,
       status: pipeline.status,
+      statusTone:
+        pipeline.status === "failed"
+          ? "danger"
+          : pipeline.status === "success"
+            ? "success"
+            : pipeline.status === "running" || pipeline.status === "pending"
+              ? "warn"
+              : "neutral",
       actor: pipeline.user?.username,
       branch: pipeline.ref,
       updatedAt: timeAgo(pipeline.updated_at),

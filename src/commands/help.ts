@@ -17,6 +17,9 @@ const BASE_HELP = `Git-Feishu Bot 使用指南
 /my                      我的待办（需审核、分配给我的）
 /mr                      我相关的 MR 列表
 /mr stale                滞留超过 3 天的 MR
+/issue                   分配给我的 Open Issue
+/ci                      我相关仓库的流水线状态
+/repo <name>             指定仓库最近活动摘要
 
 🔕 静默规则
 /mute repo:<仓库名>      屏蔽指定仓库通知
@@ -35,6 +38,7 @@ const ADMIN_HELP = `
 
 🔧 管理员指令
 /admin digest            手动触发日报
+/admin weekly            手动触发周报
 /admin digest-ignore-mr ls        列出当前日报待审核 MR
 /admin digest-ignore-mr pick <n>  按序号忽略某个 MR
 /admin digest-ignore-mr list      查看日报忽略 MR

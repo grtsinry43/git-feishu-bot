@@ -162,3 +162,11 @@ export async function getFailedPipelines(
     `/projects/${encodeURIComponent(projectId)}/pipelines?status=failed&per_page=10&order_by=updated_at`
   );
 }
+
+export async function getRecentProjectPipelines(
+  projectId: string | number
+): Promise<GitLabPipeline[]> {
+  return gitlabApi<GitLabPipeline[]>(
+    `/projects/${encodeURIComponent(projectId)}/pipelines?per_page=10&order_by=updated_at`
+  );
+}

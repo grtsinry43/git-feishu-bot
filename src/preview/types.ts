@@ -15,10 +15,12 @@ export interface LinkPreviewData {
   title: string;
   url: string;
   status: string;
+  statusTone?: "neutral" | "success" | "warn" | "danger";
   number?: number;
   actor?: string;
   updatedAt?: string;
   branch?: string;
   labels?: string[];
   stats?: string[];
+  description?: string;
 }

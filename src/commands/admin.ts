@@ -2,6 +2,7 @@ import { config } from "../config.js";
 import { isAdmin, isSuperAdmin, addAdmin, removeAdmin, listAdmins } from "../store/admins.js";
 import { getSetting, setSetting } from "../store/settings.js";
 import { getCurrentPendingReviewsForDigest, sendDailyDigest } from "../digest/daily.js";
+import { sendWeeklyDigest } from "../digest/weekly.js";
 import { getDb } from "../store/db.js";
 import { events, userMapping, silenceRules } from "../store/schema.js";
 import { count } from "drizzle-orm";
@@ -44,6 +45,15 @@ export async function handleAdmin(
     await reply.text(isPrivate ? "正在生成日报，将私信发送给你..." : "正在触发日报...");
     sendDailyDigest(isPrivate ? openId : undefined, { force: true }).catch((err) =>
       console.error("[admin] Digest error:", err)
+    );
+    return true;
+  }
+
+  if (args === "weekly" || args === "weekly myself") {
+    const isPrivate = args === "weekly myself";
+    await reply.text(isPrivate ? "正在生成周报，将私信发送给你..." : "正在触发周报...");
+    sendWeeklyDigest(isPrivate ? openId : undefined).catch((err) =>
+      console.error("[admin] Weekly digest error:", err)
     );
     return true;
   }
@@ -335,6 +345,8 @@ export async function handleAdmin(
     "管理员指令：",
     "/admin digest          手动触发日报（发群）",
     "/admin digest myself   手动触发日报（私信自己）",
+    "/admin weekly          手动触发周报（发群）",
+    "/admin weekly myself   手动触发周报（私信自己）",
     "/admin digest-ignore-mr ls        列出当前日报待审核 MR",
     "/admin digest-ignore-mr pick <n>  按序号忽略某个 MR",
     "/admin digest-ignore-mr list      查看已忽略的 MR",

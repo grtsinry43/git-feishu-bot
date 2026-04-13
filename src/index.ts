@@ -12,6 +12,7 @@ import { startAggregateWorker } from "./queue/aggregator.js";
 import { getDeferredUserIds, flushDeferred } from "./queue/deferred.js";
 import { getActiveRules } from "./store/rules.js";
 import { sendDailyDigest } from "./digest/daily.js";
+import { sendWeeklyDigest } from "./digest/weekly.js";
 
 const app = new Hono();
 
@@ -48,6 +49,19 @@ cron.schedule(
       await sendDailyDigest();
     } catch (err) {
       console.error("[cron] Daily digest failed:", err);
+    }
+  },
+  { timezone: config.timezone }
+);
+
+cron.schedule(
+  "0 10 * * 1",
+  async () => {
+    console.log("[cron] Running weekly digest...");
+    try {
+      await sendWeeklyDigest();
+    } catch (err) {
+      console.error("[cron] Weekly digest failed:", err);
     }
   },
   { timezone: config.timezone }

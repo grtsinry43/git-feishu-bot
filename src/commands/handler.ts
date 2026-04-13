@@ -5,6 +5,9 @@ import { handleHelp } from "./help.js";
 import { handleDashboard } from "./dashboard.js";
 import { handleMy } from "./my.js";
 import { handleMr } from "./mr.js";
+import { handleIssue } from "./issue.js";
+import { handleCi } from "./ci.js";
+import { handleRepo } from "./repo.js";
 import { handleMute } from "./mute.js";
 import { handleAdmin } from "./admin.js";
 import { getBotOpenId } from "../notify/client.js";
@@ -176,6 +179,22 @@ feishu.post("/", async (c) => {
       if (textContent.startsWith("/mr")) {
         const args = textContent.slice(3).trim();
         await handleMr(senderId, args, reply);
+        return;
+      }
+
+      if (textContent.startsWith("/issue")) {
+        await handleIssue(senderId, reply);
+        return;
+      }
+
+      if (textContent.startsWith("/ci")) {
+        await handleCi(senderId, reply);
+        return;
+      }
+
+      if (textContent.startsWith("/repo")) {
+        const args = textContent.slice(5).trim();
+        await handleRepo(args, reply);
         return;
       }
 
