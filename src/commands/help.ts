@@ -35,6 +35,13 @@ const ADMIN_HELP = `
 
 🔧 管理员指令
 /admin digest            手动触发日报
+/admin digest-ignore-mr ls        列出当前日报待审核 MR
+/admin digest-ignore-mr pick <n>  按序号忽略某个 MR
+/admin digest-ignore-mr list      查看日报忽略 MR
+/admin digest-ignore-mr <ref>     忽略某个 MR 的日报提醒
+/admin digest-unignore-mr <ref>   恢复某个 MR 的日报提醒
+/admin digest-pause <3d|12h|1w>   暂停自动日报
+/admin digest-pause off           恢复自动日报
 /admin setgroup          设置日报群（在群里发）
 /admin digest-source     日报来源(github/gitlab/both)
 /admin digest-format     日报格式(card/image/both)

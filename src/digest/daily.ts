@@ -7,16 +7,18 @@ import * as github from "../fetcher/github.js";
 import * as gitlab from "../fetcher/gitlab.js";
 import type { DailyDigestData } from "./types.js";
 import { renderDailyDigestImage } from "../notify/renderers/daily-image.js";
+import {
+  isDigestMrIgnored,
+  isDigestPausedNow,
+  type DigestIgnoreCandidate,
+} from "./settings.js";
+import type { GitSource } from "../types.js";
 
 type DigestSource = "github" | "gitlab" | "both";
 type DigestFormat = "card" | "image" | "both";
 
-type PendingReview = {
-  repo: string;
-  number?: number;
-  title: string;
-  url: string;
-  waitDays: number;
+export type PendingReview = DigestIgnoreCandidate & {
+  source: GitSource;
 };
 
 function getDigestSource(): DigestSource {
@@ -125,6 +127,7 @@ async function fetchPendingReviewsFromApi(
         const createdAt = new Date(pr.created_at).getTime();
         const waitDays = Math.floor((Date.now() - createdAt) / (24 * 60 * 60 * 1000));
         pushPendingReview(pendingMap, {
+          source: "github",
           repo: extractRepoFromGithubUrl(pr.html_url),
           number: pr.number,
           title: pr.title,
@@ -145,6 +148,7 @@ async function fetchPendingReviewsFromApi(
         const createdAt = new Date(mr.created_at).getTime();
         const waitDays = Math.floor((Date.now() - createdAt) / (24 * 60 * 60 * 1000));
         pushPendingReview(pendingMap, {
+          source: "gitlab",
           repo: extractRepoFromGitlabUrl(mr.web_url),
           number: mr.iid,
           title: mr.title,
@@ -190,6 +194,7 @@ function derivePendingReviewsFromDb(
     const waitDays = Math.floor((Date.now() - createdAt) / (24 * 60 * 60 * 1000));
 
     pushPendingReview(pendingMap, {
+      source: e.source,
       repo: e.repoName ?? "",
       number: payload.number,
       title: payload.title ?? "",
@@ -202,10 +207,18 @@ function derivePendingReviewsFromDb(
   return [...pendingMap.values()];
 }
 
-export async function sendDailyDigest(targetOpenId?: string): Promise<void> {
+export async function sendDailyDigest(
+  targetOpenId?: string,
+  options?: { force?: boolean }
+): Promise<void> {
   const chatId = getSetting("digest_chat_id");
   if (!targetOpenId && !chatId) {
     console.log("[日报] 未设置日报群，请先在群里执行 /admin setgroup");
+    return;
+  }
+
+  if (!targetOpenId && !options?.force && isDigestPausedNow()) {
+    console.log("[日报] 当前处于管理员暂停期间，跳过自动日报发送");
     return;
   }
 
@@ -277,16 +290,7 @@ export async function sendDailyDigest(targetOpenId?: string): Promise<void> {
 
   const apiPendingReviews = await fetchPendingReviewsFromApi(useGithub, useGitlab);
   const dbPendingReviews = derivePendingReviewsFromDb(useGithub, useGitlab);
-  const pendingMap = new Map<string, PendingReview>();
-
-  for (const item of dbPendingReviews) {
-    pushPendingReview(pendingMap, item);
-  }
-  for (const item of apiPendingReviews) {
-    pushPendingReview(pendingMap, item);
-  }
-
-  const pendingReviews = [...pendingMap.values()].sort((a, b) => b.waitDays - a.waitDays);
+  const pendingReviews = mergePendingReviews(dbPendingReviews, apiPendingReviews);
 
   console.log(
     `[日报] 汇总完成：pushes=${stats.pushes} merged=${mergedMRs.length} pending=${pendingReviews.length} reviewRequests=${stats.reviewRequests} approvals=${stats.approvals} comments=${stats.comments} issueOpened=${stats.issueOpened} issueAssigned=${stats.issueAssigned} issueClosed=${stats.issueClosed} mrOpened=${stats.mrOpened} mrAssigned=${stats.mrAssigned} deploySuccess=${stats.deploySuccess} deployFailed=${stats.deployFailed} pipelineFailed=${stats.pipelineFailed}`
@@ -326,4 +330,40 @@ export async function sendDailyDigest(targetOpenId?: string): Promise<void> {
   } catch (err) {
     console.error("[日报] 日报发送失败：", err);
   }
+}
+
+export async function getCurrentPendingReviewsForDigest(): Promise<PendingReview[]> {
+  const source = getDigestSource();
+  const useGithub = source === "github" || source === "both";
+  const useGitlab = source === "gitlab" || source === "both";
+
+  const apiPendingReviews = await fetchPendingReviewsFromApi(useGithub, useGitlab);
+  const dbPendingReviews = derivePendingReviewsFromDb(useGithub, useGitlab);
+
+  return mergePendingReviews(dbPendingReviews, apiPendingReviews);
+}
+
+function mergePendingReviews(
+  dbPendingReviews: PendingReview[],
+  apiPendingReviews: PendingReview[]
+): PendingReview[] {
+  const pendingMap = new Map<string, PendingReview>();
+
+  for (const item of dbPendingReviews) {
+    pushPendingReview(pendingMap, item);
+  }
+  for (const item of apiPendingReviews) {
+    pushPendingReview(pendingMap, item);
+  }
+
+  return [...pendingMap.values()]
+    .filter(
+      (item) =>
+        !isDigestMrIgnored({
+          source: item.source,
+          repo: item.repo,
+          number: item.number,
+        })
+    )
+    .sort((a, b) => b.waitDays - a.waitDays);
 }
